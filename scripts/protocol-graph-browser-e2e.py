@@ -232,7 +232,7 @@ def main() -> int:
                 started = time.monotonic()
                 group.click()
                 large.wait_for_function(
-                    "document.querySelectorAll('#graph .graph-node').length >= 1400"
+                    "document.querySelectorAll('#graph .graph-node').length >= 1400",
                     timeout=60000,
                 )
                 large.locator("#fit-graph").click()
