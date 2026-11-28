@@ -1,0 +1,1755 @@
+{
+  "aliases": 21,
+  "canonical_help_keys": 166,
+  "failed": 0,
+  "launcher_routes": 107,
+  "nested_only_launcher_routes": [
+    "agent-split",
+    "ai",
+    "archetype",
+    "assumptions",
+    "ast",
+    "attack",
+    "attack-forge",
+    "block",
+    "bundle",
+    "calldata-mine",
+    "capabilities",
+    "capability",
+    "cfg",
+    "cheat-fingerprint",
+    "compose",
+    "control",
+    "cross-vm",
+    "custody",
+    "decompile",
+    "economic",
+    "fallback-map",
+    "fidelity",
+    "flashmax",
+    "flow",
+    "fork-cache",
+    "gas-ladder",
+    "godmode",
+    "hardhat",
+    "help",
+    "init-frontrun",
+    "invariant-forge",
+    "jit",
+    "learn",
+    "memory",
+    "mutation-score",
+    "oracle-map",
+    "path",
+    "provenance",
+    "proxy-resolve",
+    "reentrancy-graph",
+    "report",
+    "reprove",
+    "sandbox",
+    "sandwich",
+    "selectors-full",
+    "sig-matrix",
+    "skew",
+    "steps",
+    "storage-infer",
+    "target-coverage",
+    "time",
+    "token-weird",
+    "trace-parity",
+    "unravel",
+    "upgrade-diff",
+    "verify-hack",
+    "watch",
+    "workflow"
+  ],
+  "passed": 187,
+  "results": [
+    {
+      "command": "4byte",
+      "duration_seconds": 0.882,
+      "exit_code": 0,
+      "output_bytes": 2910,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ng tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk 4byte --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk sig\n  lk calldata\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk sig\n"
+    },
+    {
+      "command": "4byte-calldata",
+      "duration_seconds": 0.868,
+      "exit_code": 0,
+      "output_bytes": 3223,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "        - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk 4byte-calldata --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk calldata\n  lk sig\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk calldata\n"
+    },
+    {
+      "command": "4byte-event",
+      "duration_seconds": 0.911,
+      "exit_code": 0,
+      "output_bytes": 3217,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ts.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk 4byte-event --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk event\n  lk logs\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk event\n"
+    },
+    {
+      "command": "abi",
+      "duration_seconds": 0.898,
+      "exit_code": 0,
+      "output_bytes": 1221,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk abi --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk functions\n  lk ask\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk functions\n"
+    },
+    {
+      "command": "abi-encode",
+      "duration_seconds": 0.975,
+      "exit_code": 0,
+      "output_bytes": 3231,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk abi-encode --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk encode\n  lk decode\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk encode\n"
+    },
+    {
+      "command": "access-list",
+      "duration_seconds": 0.95,
+      "exit_code": 0,
+      "output_bytes": 17448,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "g tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk access-list --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk tx\n  lk trace\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk tx\n"
+    },
+    {
+      "command": "actor",
+      "duration_seconds": 0.893,
+      "exit_code": 0,
+      "output_bytes": 2456,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "     Clear the active actor selection and remove user-created actor profiles; internal lab deployer profiles are retained.\n      Example: lk actor reset 2\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk actor --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk actors\n  lk impersonate\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk actor reset --h\n"
+    },
+    {
+      "command": "actors",
+      "duration_seconds": 0.878,
+      "exit_code": 0,
+      "output_bytes": 1197,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk actors --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk actor\n  lk impersonate\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk actor\n"
+    },
+    {
+      "command": "admin",
+      "duration_seconds": 0.944,
+      "exit_code": 0,
+      "output_bytes": 6584,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "  - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk admin --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk proxy\n  lk implementation\n  lk info\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk proxy\n"
+    },
+    {
+      "command": "array",
+      "duration_seconds": 0.907,
+      "exit_code": 0,
+      "output_bytes": 1768,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "   Example: lk array owners 0\n  <array-name> <start>..<end>\n      Read a bounded range of array elements.\n      Example: lk array owners 0..9\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk array --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk mapping\n  lk storage\n  lk layout\n  lk ids\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk mapping\n"
+    },
+    {
+      "command": "as",
+      "duration_seconds": 0.895,
+      "exit_code": 0,
+      "output_bytes": 1428,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "NS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk as --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk actor\n  lk wallet\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk actor\n"
+    },
+    {
+      "command": "ask",
+      "duration_seconds": 0.954,
+      "exit_code": 0,
+      "output_bytes": 1238,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "PTIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk ask --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk fn\n  lk changes\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk fn\n"
+    },
+    {
+      "command": "audit",
+      "duration_seconds": 0.986,
+      "exit_code": 0,
+      "output_bytes": 2708,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "t menu.\n      Example: lk audit --interactive\n  --non-interactive\n      Skip the interactive menu.\n      Example: lk audit --non-interactive\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk audit --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk project\n  lk findings\n  lk walkthrough\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk audit auto --h\n"
+    },
+    {
+      "command": "audit--checks",
+      "duration_seconds": 0.962,
+      "exit_code": 0,
+      "output_bytes": 1572,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ugh\n  --interactive / --non-interactive\n      Choose whether Lowkey may prompt when selecting a project from a workspace.\n      Example: lk audit--checks --non-interactive\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk audit--checks --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk audit\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk audit\n"
+    },
+    {
+      "command": "audit-checks",
+      "duration_seconds": 0.983,
+      "exit_code": 0,
+      "output_bytes": 1682,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "e\n  --non-interactive\n      Disable prompts; a multi-project workspace must already have a selected project.\n      Example: lk audit-checks --non-interactive\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk audit-checks --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk audit\n  lk audit run\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk audit\n"
+    },
+    {
+      "command": "balance",
+      "duration_seconds": 0.925,
+      "exit_code": 0,
+      "output_bytes": 1319,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "----------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk balance --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk recon\n  lk actor\n  lk target\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk recon\n"
+    },
+    {
+      "command": "batch",
+      "duration_seconds": 0.957,
+      "exit_code": 0,
+      "output_bytes": 1290,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "lk\n\nOPTIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk batch --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk audit\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk audit\n"
+    },
+    {
+      "command": "benchmark",
+      "duration_seconds": 0.908,
+      "exit_code": 0,
+      "output_bytes": 1806,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "benchmark results.\n      Example: lk benchmark --json\n  --verbose\n      Show case-level error details.\n      Example: lk benchmark --verbose\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk benchmark --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk self-test\n  lk doctor\n  lk audit run\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk self-test\n"
+    },
+    {
+      "command": "bind",
+      "duration_seconds": 0.896,
+      "exit_code": 0,
+      "output_bytes": 10762,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "g tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk bind --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "bind-json",
+      "duration_seconds": 0.899,
+      "exit_code": 0,
+      "output_bytes": 8774,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ts.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk bind-json --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "break",
+      "duration_seconds": 0.919,
+      "exit_code": 0,
+      "output_bytes": 2727,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "     Example: lk break --depth 8\n  --seed N\n      Make randomized probe selection reproducible.\n      Example: lk break --seed 42\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk break --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk audit\n  lk probe\n  lk fuzz\n  lk invariant\n  lk findings\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk audit\n"
+    },
+    {
+      "command": "brutalize",
+      "duration_seconds": 0.988,
+      "exit_code": 0,
+      "output_bytes": 37717,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "       If `forge test` passes but `forge test --brutalize` fails, the code has a robustness issue\n            that could manifest when called in a different context.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk brutalize --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk probe\n  lk fuzz\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk probe\n"
+    },
+    {
+      "command": "build",
+      "duration_seconds": 0.964,
+      "exit_code": 0,
+      "output_bytes": 11011,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "iling tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk build --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk test\n  lk lab\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk test\n"
+    },
+    {
+      "command": "c",
+      "duration_seconds": 0.986,
+      "exit_code": 0,
+      "output_bytes": 20826,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "traces for failing tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk c --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk read\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk read\n"
+    },
+    {
+      "command": "cache",
+      "duration_seconds": 0.926,
+      "exit_code": 0,
+      "output_bytes": 3292,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk cache --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "calldata",
+      "duration_seconds": 0.914,
+      "exit_code": 0,
+      "output_bytes": 1284,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk calldata --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk encode\n  lk sig\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk encode\n"
+    },
+    {
+      "command": "chain",
+      "duration_seconds": 0.983,
+      "exit_code": 0,
+      "output_bytes": 1011,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "TIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk chain --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk rpc\n  lk fork\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk rpc\n"
+    },
+    {
+      "command": "changes",
+      "duration_seconds": 0.93,
+      "exit_code": 0,
+      "output_bytes": 4095,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "imes <N>\n      Repeat the exact call N times inside the same temporary test transaction. Maximum: 100.\n      Example: lk changes setValue 10 --times 3\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk changes --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk mapping\n  lk layout\n  lk trace\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk mapping\n"
+    },
+    {
+      "command": "cheat",
+      "duration_seconds": 0.908,
+      "exit_code": 0,
+      "output_bytes": 1520,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "---------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk cheat --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk import\n  lk functions\n  lk ask\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk import\n"
+    },
+    {
+      "command": "cheatcode",
+      "duration_seconds": 0.899,
+      "exit_code": 0,
+      "output_bytes": 1167,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk cheatcode --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk cheatcodes\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk cheatcodes\n"
+    },
+    {
+      "command": "cheatcodes",
+      "duration_seconds": 0.893,
+      "exit_code": 0,
+      "output_bytes": 1360,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk cheatcodes --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk matrix\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "checklist",
+      "duration_seconds": 0.965,
+      "exit_code": 0,
+      "output_bytes": 1754,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "-------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk checklist --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk audit\n  lk findings\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk checklist done --h\n"
+    },
+    {
+      "command": "chisel",
+      "duration_seconds": 0.976,
+      "exit_code": 0,
+      "output_bytes": 16615,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "specific network family\n  \n            [possible values: ethereum, base, optimism, tempo, monad]\n  \n        --celo\n            Enable Celo network features\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk chisel --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk build\n  lk targets\n  lk test\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk build\n"
+    },
+    {
+      "command": "clean",
+      "duration_seconds": 0.964,
+      "exit_code": 0,
+      "output_bytes": 3883,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "           - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk clean --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk build\n  lk test\n  lk forge\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk build\n"
+    },
+    {
+      "command": "clone",
+      "duration_seconds": 0.936,
+      "exit_code": 0,
+      "output_bytes": 1959,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "s 4\n  --no-cache / --no-cache-deps\n      Disable Lowkey's dependency repository cache for this clone.\n      Example: lk clone Toji254/foundry-lowkey --no-cache\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk clone --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk build\n  lk audit\n  lk lab\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk build\n"
+    },
+    {
+      "command": "compare",
+      "duration_seconds": 0.892,
+      "exit_code": 0,
+      "output_bytes": 1111,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "----\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk compare --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk cheat\n  lk connect\n  lk expression\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk cheat\n"
+    },
+    {
+      "command": "compiler",
+      "duration_seconds": 0.993,
+      "exit_code": 0,
+      "output_bytes": 3297,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "sts.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk compiler --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "completions",
+      "duration_seconds": 0.898,
+      "exit_code": 0,
+      "output_bytes": 3266,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": ".\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk completions --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "config",
+      "duration_seconds": 0.946,
+      "exit_code": 0,
+      "output_bytes": 16758,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk config --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "confused",
+      "duration_seconds": 0.894,
+      "exit_code": 0,
+      "output_bytes": 1051,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk confused --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk compare\n  lk cheat\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk compare\n"
+    },
+    {
+      "command": "connect",
+      "duration_seconds": 0.904,
+      "exit_code": 0,
+      "output_bytes": 1379,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "IONS / MODES\n---------------\n  --list\n      List every concept available to connect without starting a concept lab.\n      Example: lk connect --list\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk connect --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk cheat\n  lk compare\n  lk expression\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk cheat\n"
+    },
+    {
+      "command": "constructor-args",
+      "duration_seconds": 0.922,
+      "exit_code": 0,
+      "output_bytes": 6114,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "(-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk constructor-args --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk creation-code\n  lk lab\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk creation-code\n"
+    },
+    {
+      "command": "context",
+      "duration_seconds": 0.911,
+      "exit_code": 0,
+      "output_bytes": 1257,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk context --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk status\n  lk findings\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk status\n"
+    },
+    {
+      "command": "cov",
+      "duration_seconds": 1.02,
+      "exit_code": 0,
+      "output_bytes": 40826,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "overage data, `--report attribution` for\n    Foundry's per-test JSON attribution report, or `--report gaps` for a JSON list of\n    uncovered source items.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk coverage --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk test\n  lk audit run\n  lk cov\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk test\n"
+    },
+    {
+      "command": "coverage",
+      "duration_seconds": 1.008,
+      "exit_code": 0,
+      "output_bytes": 40773,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "overage data, `--report attribution` for\n    Foundry's per-test JSON attribution report, or `--report gaps` for a JSON list of\n    uncovered source items.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk coverage --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk test\n  lk audit run\n  lk cov\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk test\n"
+    },
+    {
+      "command": "create",
+      "duration_seconds": 0.926,
+      "exit_code": 0,
+      "output_bytes": 24833,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "nt execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk create --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk lab\n  lk deployments\n  lk target auto\n  lk forge create\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk lab\n"
+    },
+    {
+      "command": "creation-code",
+      "duration_seconds": 0.933,
+      "exit_code": 0,
+      "output_bytes": 6327,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "v): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk creation-code --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk constructor-args\n  lk disasm\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk constructor-args\n"
+    },
+    {
+      "command": "decode",
+      "duration_seconds": 0.91,
+      "exit_code": 0,
+      "output_bytes": 1178,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "--------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk decode --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk encode\n  lk decode-error\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk encode\n"
+    },
+    {
+      "command": "decode-calldata",
+      "duration_seconds": 0.922,
+      "exit_code": 0,
+      "output_bytes": 3576,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "       - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk decode-calldata --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk calldata\n  lk sig\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk calldata\n"
+    },
+    {
+      "command": "decode-error",
+      "duration_seconds": 0.942,
+      "exit_code": 0,
+      "output_bytes": 1305,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk decode-error --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk trace\n  lk decode\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk trace\n"
+    },
+    {
+      "command": "decode-event",
+      "duration_seconds": 1.201,
+      "exit_code": 0,
+      "output_bytes": 1421,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "TIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk event --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk logs\n  lk tx\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk logs\n"
+    },
+    {
+      "command": "deploy",
+      "duration_seconds": 0.91,
+      "exit_code": 0,
+      "output_bytes": 3024,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk deploy --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk lab --h\n  lk deployments\n  lk target auto\n  lk status\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk lab --h\n"
+    },
+    {
+      "command": "deployment",
+      "duration_seconds": 0.968,
+      "exit_code": 0,
+      "output_bytes": 3082,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk deploy --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk lab --h\n  lk deployments\n  lk target auto\n  lk status\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk lab --h\n"
+    },
+    {
+      "command": "deployments",
+      "duration_seconds": 0.925,
+      "exit_code": 0,
+      "output_bytes": 1201,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "-\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk deployments --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk deploy\n  lk target auto\n  lk lab\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk deploy\n"
+    },
+    {
+      "command": "deps",
+      "duration_seconds": 1.006,
+      "exit_code": 0,
+      "output_bytes": 1334,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "TIONS / MODES\n---------------\n  --json\n      Emit the complete source-matched dependency graph and typed deployment graph as JSON.\n      Example: lk deps src --json\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk deps --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk project\n  lk layout\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk project\n"
+    },
+    {
+      "command": "detect",
+      "duration_seconds": 0.999,
+      "exit_code": 0,
+      "output_bytes": 1040,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk detect --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk project\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk project\n"
+    },
+    {
+      "command": "detect-project",
+      "duration_seconds": 0.949,
+      "exit_code": 0,
+      "output_bytes": 1065,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "-----------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk detect-project --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk detect\n  lk project\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk detect\n"
+    },
+    {
+      "command": "diff",
+      "duration_seconds": 0.944,
+      "exit_code": 0,
+      "output_bytes": 1017,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk diff --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk snapshot\n  lk changes\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk snapshot\n"
+    },
+    {
+      "command": "disasm",
+      "duration_seconds": 0.912,
+      "exit_code": 0,
+      "output_bytes": 1305,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk disasm --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk selectors\n  lk tx\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk selectors\n"
+    },
+    {
+      "command": "doc",
+      "duration_seconds": 0.906,
+      "exit_code": 0,
+      "output_bytes": 5338,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ng tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk doc --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "doctor",
+      "duration_seconds": 0.887,
+      "exit_code": 0,
+      "output_bytes": 1292,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "octor --verbose\n\nOPTIONS / MODES\n---------------\n  --verbose / -v\n      Expand the compact summary into the complete diagnostic report.\n      Example: lk doctor --verbose\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk doctor --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk self-test\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk self-test\n"
+    },
+    {
+      "command": "eip712",
+      "duration_seconds": 0.909,
+      "exit_code": 0,
+      "output_bytes": 8712,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk eip712 --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "encode",
+      "duration_seconds": 0.945,
+      "exit_code": 0,
+      "output_bytes": 3635,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "---------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk encode --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk decode\n  lk sig\n  lk calldata\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk decode\n"
+    },
+    {
+      "command": "ens",
+      "duration_seconds": 0.902,
+      "exit_code": 0,
+      "output_bytes": 1184,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "1111\n\nOPTIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk ens --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk label\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk label\n"
+    },
+    {
+      "command": "erc20",
+      "duration_seconds": 0.933,
+      "exit_code": 0,
+      "output_bytes": 1655,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk token --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk read\n  lk logs\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk token balance --h\n"
+    },
+    {
+      "command": "error",
+      "duration_seconds": 0.901,
+      "exit_code": 0,
+      "output_bytes": 1364,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk decode-error --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk trace\n  lk decode\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk trace\n"
+    },
+    {
+      "command": "event",
+      "duration_seconds": 0.948,
+      "exit_code": 0,
+      "output_bytes": 1362,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "TIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk event --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk logs\n  lk tx\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk logs\n"
+    },
+    {
+      "command": "export",
+      "duration_seconds": 0.921,
+      "exit_code": 0,
+      "output_bytes": 1299,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "-------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk export --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk findings\n  lk workspace\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk findings\n"
+    },
+    {
+      "command": "expression",
+      "duration_seconds": 0.96,
+      "exit_code": 0,
+      "output_bytes": 1195,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk expression --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk cheat\n  lk compare\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk cheat\n"
+    },
+    {
+      "command": "finding",
+      "duration_seconds": 0.949,
+      "exit_code": 0,
+      "output_bytes": 1978,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk finding --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk findings\n  lk focus\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk finding add --h\n"
+    },
+    {
+      "command": "findings",
+      "duration_seconds": 0.925,
+      "exit_code": 0,
+      "output_bytes": 1605,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ng a signal's status records triage; it does not by itself prove or disprove the signal.\n      Example: lk findings set SIG-001 proven \"reproduced in a local test\"\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk findings --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk focus\n  lk finding\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk focus\n"
+    },
+    {
+      "command": "flatten",
+      "duration_seconds": 0.984,
+      "exit_code": 0,
+      "output_bytes": 4292,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk flatten --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "fmt",
+      "duration_seconds": 0.958,
+      "exit_code": 0,
+      "output_bytes": 5208,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ling tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk fmt --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk build\n  lk test\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk build\n"
+    },
+    {
+      "command": "fn",
+      "duration_seconds": 0.962,
+      "exit_code": 0,
+      "output_bytes": 4282,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "SwapOrder\n  Positional contract selector\n      An exact match for the active contract name shows the complete ABI inventory.\n      Example: lk fn OrderBook\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk fn --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk functions\n  lk ask\n  lk risk\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk functions\n"
+    },
+    {
+      "command": "focus",
+      "duration_seconds": 0.969,
+      "exit_code": 0,
+      "output_bytes": 1217,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk focus --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk findings\n  lk changes\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk findings\n"
+    },
+    {
+      "command": "forge",
+      "duration_seconds": 1.022,
+      "exit_code": 0,
+      "output_bytes": 6815,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "tests, including storage changes\n            and\n              backtraces with line numbers.\n  \n  Find more information in the book: https://getfoundry.sh/forge/overview\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk forge --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk build\n  lk test\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk build\n"
+    },
+    {
+      "command": "fork",
+      "duration_seconds": 0.966,
+      "exit_code": 0,
+      "output_bytes": 17198,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "s\n  \n    -n, --network <NETWORK>\n            Enable a specific network family\n  \n            [possible values: ethereum, base, optimism, tempo, monad]\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk fork --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk impersonate\n  lk lab\n  lk rpc\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk impersonate\n"
+    },
+    {
+      "command": "functions",
+      "duration_seconds": 0.956,
+      "exit_code": 0,
+      "output_bytes": 4980,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "SwapOrder\n  Positional contract selector\n      An exact match for the active contract name shows the complete ABI inventory.\n      Example: lk functions OrderBook\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk functions --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk fn\n  lk ask\n  lk risk\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk fn\n"
+    },
+    {
+      "command": "fuzz",
+      "duration_seconds": 0.986,
+      "exit_code": 0,
+      "output_bytes": 38449,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "t `forge test --brutalize` fails, the code has a robustness issue\n            that could manifest when called in a different context.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk fuzz --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk invariant\n  lk brutalize\n  lk symbolic\n  lk test\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk invariant\n"
+    },
+    {
+      "command": "gas",
+      "duration_seconds": 1.088,
+      "exit_code": 0,
+      "output_bytes": 3461,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "IONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk gas --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk send\n  lk trace\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk send\n"
+    },
+    {
+      "command": "geiger",
+      "duration_seconds": 0.982,
+      "exit_code": 0,
+      "output_bytes": 1210,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "  Forge lint options\n      This command selects the unsafe-cheatcode lint rule; supported options are passed to the installed Forge version.\n      Example: lk geiger --h\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk geiger --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk lint\n  lk audit\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk lint\n"
+    },
+    {
+      "command": "gen",
+      "duration_seconds": 0.952,
+      "exit_code": 0,
+      "output_bytes": 3409,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk generate --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk matrix\n  lk poc\n  lk test-gen\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk generate test --h\n"
+    },
+    {
+      "command": "generate",
+      "duration_seconds": 0.874,
+      "exit_code": 0,
+      "output_bytes": 3356,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk generate --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk matrix\n  lk poc\n  lk test-gen\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk generate test --h\n"
+    },
+    {
+      "command": "graph",
+      "duration_seconds": 0.918,
+      "exit_code": 0,
+      "output_bytes": 2050,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "roject --workspace\n  --json\n      Print machine-readable project data. Also accepts the spelling json.\n      Example: lk project --json\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk project --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk projects\n  lk target\n  lk system\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk project --workspace --h\n"
+    },
+    {
+      "command": "id",
+      "duration_seconds": 0.941,
+      "exit_code": 0,
+      "output_bytes": 1702,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "---------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk id --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk ids\n  lk read\n  lk send\n  lk mapping\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk ids\n"
+    },
+    {
+      "command": "ids",
+      "duration_seconds": 1.048,
+      "exit_code": 0,
+      "output_bytes": 1586,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "again. An identifier is saved only when it can be recovered from ABI return data or a decoded event field.\n      Example: lk trace 0x871f...\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk ids --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk trace\n  lk receipt\n  lk id\n  lk read\n  lk send\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk trace\n"
+    },
+    {
+      "command": "impersonate",
+      "duration_seconds": 1.059,
+      "exit_code": 0,
+      "output_bytes": 1538,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk impersonate --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk fork\n  lk actor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk fork\n"
+    },
+    {
+      "command": "impersonate-actor",
+      "duration_seconds": 1.049,
+      "exit_code": 0,
+      "output_bytes": 1414,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "-\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk impersonate-actor --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk impersonate\n  lk fork\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk impersonate\n"
+    },
+    {
+      "command": "implementation",
+      "duration_seconds": 0.955,
+      "exit_code": 0,
+      "output_bytes": 6730,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "  - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk implementation --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk proxy\n  lk admin\n  lk info\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk proxy\n"
+    },
+    {
+      "command": "import",
+      "duration_seconds": 0.909,
+      "exit_code": 0,
+      "output_bytes": 5891,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "face/library you need.\n      Example: import {IERC20} from \"@openzeppelin/contracts/token/ERC20/IERC20.sol\";\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk import --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk project\n  lk audit\n  lk import search ERC20\n  lk import explain interface\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk project\n"
+    },
+    {
+      "command": "info",
+      "duration_seconds": 0.951,
+      "exit_code": 0,
+      "output_bytes": 1035,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk info --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk recon\n  lk status\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk recon\n"
+    },
+    {
+      "command": "init",
+      "duration_seconds": 1.092,
+      "exit_code": 0,
+      "output_bytes": 4618,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "g tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk init --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "inspect",
+      "duration_seconds": 0.988,
+      "exit_code": 0,
+      "output_bytes": 3428,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n      Use artifacts already on disk; do not trigger a Foundry build when the contract is missing.\n      Example: lk inspect Vault --no-build\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk inspect --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk build\n  lk layout\n  lk functions\n  lk abi\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk build\n"
+    },
+    {
+      "command": "install",
+      "duration_seconds": 0.945,
+      "exit_code": 0,
+      "output_bytes": 4762,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk install --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "interface",
+      "duration_seconds": 1.036,
+      "exit_code": 0,
+      "output_bytes": 4410,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "s.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk interface --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk deps\n  lk selectors\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk deps\n"
+    },
+    {
+      "command": "invariant",
+      "duration_seconds": 1.057,
+      "exit_code": 0,
+      "output_bytes": 38106,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "passes but `forge test --brutalize` fails, the code has a robustness issue\n            that could manifest when called in a different context.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk invariant --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk fuzz\n  lk matrix\n  lk changes\n  lk test\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk fuzz\n"
+    },
+    {
+      "command": "investigate",
+      "duration_seconds": 0.998,
+      "exit_code": 0,
+      "output_bytes": 1275,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk focus --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk findings\n  lk changes\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk findings\n"
+    },
+    {
+      "command": "investigation",
+      "duration_seconds": 1.017,
+      "exit_code": 0,
+      "output_bytes": 1277,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk focus --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk findings\n  lk changes\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk findings\n"
+    },
+    {
+      "command": "lab",
+      "duration_seconds": 0.989,
+      "exit_code": 0,
+      "output_bytes": 6624,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n      Backward-compatible alias for --generic; retained for existing scripts.\n      Example: lk lab --forge OrderBook\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk lab --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk deploy\n  lk deployments\n  lk target\n  lk walkthrough\n  lk status\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk lab stop --h\n"
+    },
+    {
+      "command": "label",
+      "duration_seconds": 0.97,
+      "exit_code": 0,
+      "output_bytes": 1161,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk label --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk actor\n  lk walkthrough\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk actor\n"
+    },
+    {
+      "command": "last",
+      "duration_seconds": 0.979,
+      "exit_code": 0,
+      "output_bytes": 1707,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "----------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk last --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk receipt\n  lk trace\n  lk logs\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk last tx --h\n"
+    },
+    {
+      "command": "layout",
+      "duration_seconds": 0.973,
+      "exit_code": 0,
+      "output_bytes": 1321,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "-----\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk layout --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk mapping\n  lk snapshot\n  lk proof\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk mapping\n"
+    },
+    {
+      "command": "link",
+      "duration_seconds": 0.95,
+      "exit_code": 0,
+      "output_bytes": 4763,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "s for --format json; emits structured graph or inventory data.\n      Example: lk link --format json\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk link --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk trace source\n  lk fn --flow both --asset all\n  lk project\n  lk deps\n  lk layout\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk trace source\n"
+    },
+    {
+      "command": "lint",
+      "duration_seconds": 1.046,
+      "exit_code": 0,
+      "output_bytes": 9178,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk lint --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk geiger\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk geiger\n"
+    },
+    {
+      "command": "logs",
+      "duration_seconds": 0.986,
+      "exit_code": 0,
+      "output_bytes": 7600,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk logs --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk last logs\n  lk receipt\n  lk event\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk last logs\n"
+    },
+    {
+      "command": "lookup",
+      "duration_seconds": 0.93,
+      "exit_code": 0,
+      "output_bytes": 1235,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "1111\n\nOPTIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk ens --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk label\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk label\n"
+    },
+    {
+      "command": "lsp",
+      "duration_seconds": 1.026,
+      "exit_code": 0,
+      "output_bytes": 3487,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ng tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk lsp --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "map",
+      "duration_seconds": 0.985,
+      "exit_code": 0,
+      "output_bytes": 2201,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "mapping key type explicitly before the slot and key.\n      Example: lk mapping address 5 0x1111111111111111111111111111111111111111\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk mapping --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk ids\n  lk array\n  lk layout\n  lk storage\n  lk snapshot\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk ids\n"
+    },
+    {
+      "command": "mapping",
+      "duration_seconds": 0.968,
+      "exit_code": 0,
+      "output_bytes": 2149,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "mapping key type explicitly before the slot and key.\n      Example: lk mapping address 5 0x1111111111111111111111111111111111111111\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk mapping --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk ids\n  lk array\n  lk layout\n  lk storage\n  lk snapshot\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk ids\n"
+    },
+    {
+      "command": "matrix",
+      "duration_seconds": 0.985,
+      "exit_code": 0,
+      "output_bytes": 3209,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "mand-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk matrix --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk probe\n  lk generate test\n  lk snapshot\n  lk findings\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk matrix init --h\n"
+    },
+    {
+      "command": "mcheck",
+      "duration_seconds": 0.976,
+      "exit_code": 0,
+      "output_bytes": 2293,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "lt: 300. You can also write --timeout=SECONDS.\n      Example: lk mcheck mutations.json --timeout 600\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk mutation-check --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk verification-benchmark\n  lk test\n  lk verification engines\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk verification-benchmark\n"
+    },
+    {
+      "command": "mutate",
+      "duration_seconds": 1.022,
+      "exit_code": 0,
+      "output_bytes": 37977,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "`forge test` passes but `forge test --brutalize` fails, the code has a robustness issue\n            that could manifest when called in a different context.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk mutate --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk test\n  lk fuzz\n  lk invariant\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk test\n"
+    },
+    {
+      "command": "mutation-check",
+      "duration_seconds": 0.967,
+      "exit_code": 0,
+      "output_bytes": 2231,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "lt: 300. You can also write --timeout=SECONDS.\n      Example: lk mcheck mutations.json --timeout 600\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk mutation-check --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk verification-benchmark\n  lk test\n  lk verification engines\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk verification-benchmark\n"
+    },
+    {
+      "command": "namespace",
+      "duration_seconds": 0.984,
+      "exit_code": 0,
+      "output_bytes": 1102,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk namespace --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk layout\n  lk mapping\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk layout\n"
+    },
+    {
+      "command": "note",
+      "duration_seconds": 0.99,
+      "exit_code": 0,
+      "output_bytes": 1263,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk note --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk todo\n  lk finding\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk todo\n"
+    },
+    {
+      "command": "opcodes",
+      "duration_seconds": 0.981,
+      "exit_code": 0,
+      "output_bytes": 1953,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk opcodes --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk disasm\n  lk trace\n  lk tx\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk disasm\n"
+    },
+    {
+      "command": "patterns",
+      "duration_seconds": 0.984,
+      "exit_code": 0,
+      "output_bytes": 1036,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk patterns --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk cheat\n  lk audit\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk cheat\n"
+    },
+    {
+      "command": "poc",
+      "duration_seconds": 1.072,
+      "exit_code": 0,
+      "output_bytes": 2978,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "      Attach ETH value to the raw call; the default is zero.\n      Example: lk poc --value 1ether --calldata 0x1234 --impact-assertion 'balanceAfter > balanceBefore'\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk poc --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk finding\n  lk export\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk finding\n"
+    },
+    {
+      "command": "practice",
+      "duration_seconds": 1.353,
+      "exit_code": 0,
+      "output_bytes": 1174,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk practice --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk cheat\n  lk test\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk cheat\n"
+    },
+    {
+      "command": "probe",
+      "duration_seconds": 1.253,
+      "exit_code": 0,
+      "output_bytes": 4634,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " actor's call succeeds; mutually exclusive with --expect-revert.\n      Example: lk probe owner --actor Alice --expect-success\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk probe --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk walkthrough test\n  lk changes\n  lk generate test\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk walkthrough test\n"
+    },
+    {
+      "command": "project",
+      "duration_seconds": 0.931,
+      "exit_code": 0,
+      "output_bytes": 1996,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "roject --workspace\n  --json\n      Print machine-readable project data. Also accepts the spelling json.\n      Example: lk project --json\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk project --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk projects\n  lk target\n  lk system\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk project --workspace --h\n"
+    },
+    {
+      "command": "projects",
+      "duration_seconds": 0.942,
+      "exit_code": 0,
+      "output_bytes": 1614,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk projects --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk project\n  lk audit\n  lk lab\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk projects reset --h\n"
+    },
+    {
+      "command": "proof",
+      "duration_seconds": 1.273,
+      "exit_code": 0,
+      "output_bytes": 1187,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk proof --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk mapping\n  lk snapshot\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk mapping\n"
+    },
+    {
+      "command": "proxy",
+      "duration_seconds": 1.357,
+      "exit_code": 0,
+      "output_bytes": 6022,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n      Example: lk proxy validate --reference out/V1.json --candidate out/V2.json --reference-source ./V1 --candidate-source ./V2\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk proxy --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk implementation\n  lk admin\n  lk info\n  lk recon\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk proxy inspect --h\n"
+    },
+    {
+      "command": "q",
+      "duration_seconds": 1.307,
+      "exit_code": 0,
+      "output_bytes": 5033,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "pecific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk q --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk questions\n  lk project\n  lk system\n  lk findings\n  lk walkthrough\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk q current --h\n"
+    },
+    {
+      "command": "questions",
+      "duration_seconds": 1.353,
+      "exit_code": 0,
+      "output_bytes": 1946,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "lk q note \"...\"\n  reset\n      Reset question-learning state without deleting audit evidence.\n      Example: lk q reset\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk questions --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk q\n  lk q current\n  lk q skip\n  lk q reset\n  lk project\n  lk system\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk q\n"
+    },
+    {
+      "command": "raw",
+      "duration_seconds": 1.494,
+      "exit_code": 0,
+      "output_bytes": 15042,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ll tests, including storage changes\n            and\n              backtraces with line numbers.\n  \n  Find more information in the book: https://getfoundry.sh/cast/overview\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk raw --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk encode\n  lk tx\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk encode\n"
+    },
+    {
+      "command": "read",
+      "duration_seconds": 1.39,
+      "exit_code": 0,
+      "output_bytes": 3691,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "@firstEscrow\n  @identifier\n      Use @number, @last, or a named alias when the saved identifier type matches the ABI input.\n      Example: lk read EscrowID @last\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk read --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk ask\n  lk send\n  lk changes\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk ask\n"
+    },
+    {
+      "command": "receipt",
+      "duration_seconds": 1.31,
+      "exit_code": 0,
+      "output_bytes": 1869,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "nly from the supplied endpoint; a different endpoint detaches the active actor and target context.\n      Example: lk receipt 0x... --rpc-url http://127.0.0.1:8545\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk receipt --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk tx\n  lk trace\n  lk logs\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk tx\n"
+    },
+    {
+      "command": "recon",
+      "duration_seconds": 1.396,
+      "exit_code": 0,
+      "output_bytes": 1233,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "NS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk recon --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk info\n  lk proxy\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk info\n"
+    },
+    {
+      "command": "remappings",
+      "duration_seconds": 1.332,
+      "exit_code": 0,
+      "output_bytes": 3425,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "s.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk remappings --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "remove",
+      "duration_seconds": 1.617,
+      "exit_code": 0,
+      "output_bytes": 3417,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk remove --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "replay",
+      "duration_seconds": 1.527,
+      "exit_code": 0,
+      "output_bytes": 11027,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "          - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk replay --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk trace\n  lk receipt\n  lk tx\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk trace\n"
+    },
+    {
+      "command": "resolve",
+      "duration_seconds": 1.356,
+      "exit_code": 0,
+      "output_bytes": 1236,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "1111\n\nOPTIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk ens --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk label\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk label\n"
+    },
+    {
+      "command": "returns",
+      "duration_seconds": 1.209,
+      "exit_code": 0,
+      "output_bytes": 1233,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "--------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk decode --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk encode\n  lk decode-error\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk encode\n"
+    },
+    {
+      "command": "rg",
+      "duration_seconds": 1.123,
+      "exit_code": 0,
+      "output_bytes": 1065,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "PTIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk rg --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk scan\n  lk deps\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk scan\n"
+    },
+    {
+      "command": "risk",
+      "duration_seconds": 1.445,
+      "exit_code": 0,
+      "output_bytes": 1318,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "-------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk risk --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk scan\n  lk seams\n  lk findings\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk scan\n"
+    },
+    {
+      "command": "rpc",
+      "duration_seconds": 1.268,
+      "exit_code": 0,
+      "output_bytes": 2283,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "PC profile.\n      Example: lk rpc use local\n  reset\n      Clear the manually selected RPC and return to automatic Anvil detection.\n      Example: lk rpc reset\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk rpc --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk fork\n  lk lab\n  lk status\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk rpc set --h\n"
+    },
+    {
+      "command": "s",
+      "duration_seconds": 1.278,
+      "exit_code": 0,
+      "output_bytes": 18574,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "traces for failing tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk s --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk send\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk send\n"
+    },
+    {
+      "command": "scan",
+      "duration_seconds": 1.229,
+      "exit_code": 0,
+      "output_bytes": 1207,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk scan --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk risk\n  lk slither\n  lk rg\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk risk\n"
+    },
+    {
+      "command": "script",
+      "duration_seconds": 1.169,
+      "exit_code": 0,
+      "output_bytes": 33516,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n            [env: VERIFIER_API_KEY=]\n  \n        --verifier-url <VERIFIER_URL>\n            The verifier URL, if using a custom provider\n  \n            [env: VERIFIER_URL=]\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk script --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk lab\n  lk forge\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk lab\n"
+    },
+    {
+      "command": "seams",
+      "duration_seconds": 1.261,
+      "exit_code": 0,
+      "output_bytes": 1048,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "----\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk seams --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk project\n  lk risk\n  lk walkthrough\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk project\n"
+    },
+    {
+      "command": "selectors",
+      "duration_seconds": 1.202,
+      "exit_code": 0,
+      "output_bytes": 3006,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "electors --compare\n  --raw\n      Bypass ABI name resolution and show the raw Cast selector output.\n      Example: lk selectors --raw\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk selectors --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk functions\n  lk sig\n  lk calldata\n  lk disasm\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk functions\n"
+    },
+    {
+      "command": "self-test",
+      "duration_seconds": 1.451,
+      "exit_code": 0,
+      "output_bytes": 1193,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\nOPTIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk self-test --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  none listed\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Start: lk --h\n"
+    },
+    {
+      "command": "send",
+      "duration_seconds": 1.491,
+      "exit_code": 0,
+      "output_bytes": 8715,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "address> when Lowkey cannot derive the signing address.\n      Example: lk send release 0xd9c5... --from 0x1111111111111111111111111111111111111111 --yes\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk send --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk changes\n  lk trace\n  lk receipt\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk changes\n"
+    },
+    {
+      "command": "session",
+      "duration_seconds": 1.296,
+      "exit_code": 0,
+      "output_bytes": 1786,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "----------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk session --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk context\n  lk export\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk session start --h\n"
+    },
+    {
+      "command": "sig",
+      "duration_seconds": 1.435,
+      "exit_code": 0,
+      "output_bytes": 1784,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "Solidity ABI types such as address, uint256, string[] or bytes32. Do not put actual argument values here.\n      Example: lk sig 'transfer(address,uint256)'\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk sig --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk calldata\n  lk encode\n  lk fn\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk calldata\n"
+    },
+    {
+      "command": "signal",
+      "duration_seconds": 1.512,
+      "exit_code": 0,
+      "output_bytes": 1661,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ng a signal's status records triage; it does not by itself prove or disprove the signal.\n      Example: lk findings set SIG-001 proven \"reproduced in a local test\"\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk findings --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk focus\n  lk finding\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk focus\n"
+    },
+    {
+      "command": "signals",
+      "duration_seconds": 1.336,
+      "exit_code": 0,
+      "output_bytes": 1662,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ng a signal's status records triage; it does not by itself prove or disprove the signal.\n      Example: lk findings set SIG-001 proven \"reproduced in a local test\"\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk findings --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk focus\n  lk finding\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk focus\n"
+    },
+    {
+      "command": "slither",
+      "duration_seconds": 1.798,
+      "exit_code": 0,
+      "output_bytes": 16680,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ct as a json AST\n    --generate-patches    Generate patches (json output only)\n    --no-fail             Do not fail in case of parsing (echidna mode only)\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk slither --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk scan\n  lk findings\n  lk risk\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk scan\n"
+    },
+    {
+      "command": "slots",
+      "duration_seconds": 1.399,
+      "exit_code": 0,
+      "output_bytes": 1477,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "DES\n---------------\n  --block <block>\n      Read historical storage at a block number or supported block tag.\n      Example: lk slots 3 --block latest\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk slots --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk storage\n  lk layout\n  lk mapping\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk storage\n"
+    },
+    {
+      "command": "snapshot",
+      "duration_seconds": 1.51,
+      "exit_code": 0,
+      "output_bytes": 1412,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "------------\n  --block <block>\n      Read selected slots at the requested block instead of latest state.\n      Example: lk snapshot 0 1 --block 21000000\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk snapshot --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk diff\n  lk changes\n  lk mapping\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk diff\n"
+    },
+    {
+      "command": "soldeer",
+      "duration_seconds": 1.268,
+      "exit_code": 0,
+      "output_bytes": 3697,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk soldeer --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "sources",
+      "duration_seconds": 1.412,
+      "exit_code": 0,
+      "output_bytes": 3570,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " --json\n      Print structured JSON while preserving coverage status and uninspected paths.\n      Example: lk sources --json\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk sources --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk project\n  lk deps\n  lk import files\n  lk scan\n  lk recon\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk project\n"
+    },
+    {
+      "command": "st",
+      "duration_seconds": 1.326,
+      "exit_code": 0,
+      "output_bytes": 1018,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "IONS / MODES\n---------------\n  --block <block>\n      Read a slot at a specific block when the current RPC supports historical state.\n      Example: lk st 0 --block latest\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk st --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk raw\n  lk state-diff\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk raw\n"
+    },
+    {
+      "command": "state-diff",
+      "duration_seconds": 1.45,
+      "exit_code": 0,
+      "output_bytes": 4287,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "epeat <N> / --times <N>\n      Repeat the exact call in the generated test, from 1 to 100 times.\n      Example: lk state-diff contribute --repeat 3\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk state-diff --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk changes\n  lk snapshot\n  lk diff\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk changes\n"
+    },
+    {
+      "command": "statediff",
+      "duration_seconds": 1.526,
+      "exit_code": 0,
+      "output_bytes": 4348,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "epeat <N> / --times <N>\n      Repeat the exact call in the generated test, from 1 to 100 times.\n      Example: lk state-diff contribute --repeat 3\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk state-diff --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk changes\n  lk snapshot\n  lk diff\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk changes\n"
+    },
+    {
+      "command": "status",
+      "duration_seconds": 1.531,
+      "exit_code": 0,
+      "output_bytes": 1081,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk status --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk context\n  lk target\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk context\n"
+    },
+    {
+      "command": "storage",
+      "duration_seconds": 1.362,
+      "exit_code": 0,
+      "output_bytes": 1807,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " word. Solidity may pack several small variables into one word, and mappings/arrays may use hash-derived locations.\n      Example: lk layout\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk storage --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk layout\n  lk mapping\n  lk array\n  lk slots\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk layout\n"
+    },
+    {
+      "command": "symbolic",
+      "duration_seconds": 1.473,
+      "exit_code": 0,
+      "output_bytes": 37843,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "     If `forge test` passes but `forge test --brutalize` fails, the code has a robustness issue\n            that could manifest when called in a different context.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk symbolic --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk fuzz\n  lk invariant\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk fuzz\n"
+    },
+    {
+      "command": "system",
+      "duration_seconds": 1.431,
+      "exit_code": 0,
+      "output_bytes": 1180,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "xample: lk system --json\n\nOPTIONS / MODES\n---------------\n  json / --json\n      Print the full system manifest as JSON.\n      Example: lk system --json\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk system --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk status\n  lk project\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk status\n"
+    },
+    {
+      "command": "target",
+      "duration_seconds": 1.233,
+      "exit_code": 0,
+      "output_bytes": 2194,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk target --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk deployments\n  lk status\n  lk lab\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk target list --h\n"
+    },
+    {
+      "command": "targets",
+      "duration_seconds": 1.284,
+      "exit_code": 0,
+      "output_bytes": 1188,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  --all\n      Include lab/support contracts that are normally hidden from the protocol target list.\n      Example: lk targets --all\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk targets --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk target list\n  lk use <name>\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk target list\n"
+    },
+    {
+      "command": "test",
+      "duration_seconds": 1.426,
+      "exit_code": 0,
+      "output_bytes": 38378,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n            If `forge test` passes but `forge test --brutalize` fails, the code has a robustness issue\n            that could manifest when called in a different context.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk test --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk fuzz\n  lk audit\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk fuzz\n"
+    },
+    {
+      "command": "test-gen",
+      "duration_seconds": 1.025,
+      "exit_code": 0,
+      "output_bytes": 3098,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " existing generated artifacts with the same filenames.\n      Example: lk test-gen Vault --types unit,fuzz,invariant --force\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk test-gen --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk generate test\n  lk trace\n  lk verification engines\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk generate test\n"
+    },
+    {
+      "command": "todo",
+      "duration_seconds": 1.047,
+      "exit_code": 0,
+      "output_bytes": 1076,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk todo --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk note\n  lk findings\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk note\n"
+    },
+    {
+      "command": "token",
+      "duration_seconds": 1.073,
+      "exit_code": 0,
+      "output_bytes": 1603,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "S\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk token --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk read\n  lk logs\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk token balance --h\n"
+    },
+    {
+      "command": "trace",
+      "duration_seconds": 1.056,
+      "exit_code": 0,
+      "output_bytes": 11956,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk trace --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk receipt\n  lk tx\n  lk link\n  lk trace source\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk trace source --h\n"
+    },
+    {
+      "command": "tree",
+      "duration_seconds": 1.063,
+      "exit_code": 0,
+      "output_bytes": 4240,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "g tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk tree --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "try",
+      "duration_seconds": 1.085,
+      "exit_code": 0,
+      "output_bytes": 4684,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " actor's call succeeds; mutually exclusive with --expect-revert.\n      Example: lk probe owner --actor Alice --expect-success\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk probe --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk walkthrough test\n  lk changes\n  lk generate test\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk walkthrough test\n"
+    },
+    {
+      "command": "tx",
+      "duration_seconds": 1.025,
+      "exit_code": 0,
+      "output_bytes": 1478,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "-------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk tx --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk receipt\n  lk trace\n  lk logs\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk receipt\n"
+    },
+    {
+      "command": "txpool",
+      "duration_seconds": 0.998,
+      "exit_code": 0,
+      "output_bytes": 1725,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "ontent\n      Show pending and queued transaction details.\n      Example: lk txpool content\n  pending\n      Alias for the content view.\n      Example: lk txpool pending\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk txpool --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk chain\n  lk trace\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk chain\n"
+    },
+    {
+      "command": "update",
+      "duration_seconds": 0.952,
+      "exit_code": 0,
+      "output_bytes": 3553,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "tests.\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk update --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "use",
+      "duration_seconds": 0.936,
+      "exit_code": 0,
+      "output_bytes": 1173,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk use --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk targets\n  lk target\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk targets\n"
+    },
+    {
+      "command": "vbench",
+      "duration_seconds": 0.937,
+      "exit_code": 0,
+      "output_bytes": 2233,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "e a decimal from 0 to 1; 0.8 means 80%.\n      Example: lk vbench benchmark.json --min-mutation-score 0.8\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk verification-benchmark --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk mutation-check\n  lk verification engines\n  lk test-gen\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk mutation-check\n"
+    },
+    {
+      "command": "verification",
+      "duration_seconds": 0.975,
+      "exit_code": 0,
+      "output_bytes": 4169,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk verification --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk verification-benchmark\n  lk mutation-check\n  lk test-gen\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk verification engines --h\n"
+    },
+    {
+      "command": "verification-benchmark",
+      "duration_seconds": 0.942,
+      "exit_code": 0,
+      "output_bytes": 2163,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "e a decimal from 0 to 1; 0.8 means 80%.\n      Example: lk vbench benchmark.json --min-mutation-score 0.8\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk verification-benchmark --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk mutation-check\n  lk verification engines\n  lk test-gen\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk mutation-check\n"
+    },
+    {
+      "command": "verify",
+      "duration_seconds": 1.027,
+      "exit_code": 0,
+      "output_bytes": 4229,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": " or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk verification --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk verification-benchmark\n  lk mutation-check\n  lk test-gen\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk verification engines --h\n"
+    },
+    {
+      "command": "verify-bytecode",
+      "duration_seconds": 1.005,
+      "exit_code": 0,
+      "output_bytes": 5337,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "          - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk verify-bytecode --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "verify-check",
+      "duration_seconds": 1.013,
+      "exit_code": 0,
+      "output_bytes": 4460,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "\n            - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk verify-check --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "verify-contract",
+      "duration_seconds": 0.961,
+      "exit_code": 0,
+      "output_bytes": 10437,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "          - 5 (-vvvvv): Print execution and setup traces for all tests, including storage changes\n            and\n              backtraces with line numbers.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk verify-contract --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk forge\n  lk doctor\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk forge\n"
+    },
+    {
+      "command": "version",
+      "duration_seconds": 1.022,
+      "exit_code": 0,
+      "output_bytes": 1026,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "n\n\nOPTIONS / MODES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk version --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  none listed\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Start: lk --h\n"
+    },
+    {
+      "command": "walk",
+      "duration_seconds": 0.983,
+      "exit_code": 0,
+      "output_bytes": 3995,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "   Example: lk walkthrough --technical\n  --yes\n      Run without interactive pauses.\n      Example: lk walkthrough --auto --yes\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk walkthrough --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk project\n  lk system\n  lk lab\n  lk audit\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk walkthrough test --h\n"
+    },
+    {
+      "command": "walkthrough",
+      "duration_seconds": 0.987,
+      "exit_code": 0,
+      "output_bytes": 3938,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "   Example: lk walkthrough --technical\n  --yes\n      Run without interactive pauses.\n      Example: lk walkthrough --auto --yes\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk walkthrough --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk project\n  lk system\n  lk lab\n  lk audit\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk walkthrough test --h\n"
+    },
+    {
+      "command": "wallet",
+      "duration_seconds": 0.954,
+      "exit_code": 0,
+      "output_bytes": 2521,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "DES\n---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk wallet --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk actor\n  lk as\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Next: lk wallet list --h\n"
+    },
+    {
+      "command": "wizard",
+      "duration_seconds": 0.963,
+      "exit_code": 0,
+      "output_bytes": 4461,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "H-value flag. It also has no attach-ETH switch. Use lk send --value or lk probe --value to attach ETH.\n      Example: lk send contribute --value 1ether\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk wizard --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk ask\n  lk read\n  lk send\n  lk probe\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk ask\n"
+    },
+    {
+      "command": "workspace",
+      "duration_seconds": 0.93,
+      "exit_code": 0,
+      "output_bytes": 1223,
+      "status": "PASS",
+      "stderr_tail": "",
+      "stdout_tail": "---------------\n  No additional command-specific flags or modes are registered.\n  Global --ai and help flags are available; see AI GUIDANCE and HELP TIP below.\n\nAI GUIDANCE\n-----------\n  Add --ai to this command to explain its observed result, risks, and next step.\n  Example: lk workspace --ai\n  The native command keeps its normal behavior; AI suggestions are never run.\n\nRELATED COMMANDS\n---------------\n  lk session\n  lk export\n\nHELP TIP\n  Help is always safe: it does not select targets, send transactions, or change project state.\n  Accepted forms: --h, --help, -h, help.\n  Related: lk session\n"
+    }
+  ],
+  "root_help_exit_code": 0,
+  "root_help_output_bytes": 9685,
+  "unique_invocations": 187
+}

@@ -29,7 +29,9 @@ Root keys (alphabetical):
 
 Aliases (28):
 
-cheats → cheat; cheatsheet → cheat; walk → walkthrough; graph → project; signals → findings; signal → findings; investigate → focus; gen → generate; deployment → deploy; verify → verification; vbench → verification-benchmark; mcheck → mutation-check; cov → coverage; investigation → focus; try → probe; statediff → state-diff; state_diff → state-diff; map → mapping; hotspots → seams; target-list → targets; actor-list → actors; erc20 → token; resolve → ens; lookup → ens; decode-event → event; decode-calldata → calldata; returns → decode; error → decode-error.
+walk → walkthrough; graph → project; signals → findings; signal → findings; investigate → focus; gen → generate; deployment → deploy; verify → verification; vbench → verification-benchmark; mcheck → mutation-check; cov → coverage; investigation → focus; try → probe; statediff → state-diff; map → mapping; erc20 → token; resolve → ens; lookup → ens; decode-event → event; decode-calldata → calldata; returns → decode; error → decode-error.
+
+Redundant aliases retired in favor of canonical commands: `actor-list` → `actors`, `cheats`/`cheatsheet` → `cheat`, `hotspots` → `seams`, `state_diff` → `state-diff`, and `target-list` → `targets`.
 
 ### Special launcher routes
 

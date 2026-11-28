@@ -1,0 +1,556 @@
+{
+  "count": 16,
+  "findings": [
+    {
+      "actual_behaviour": "The old backend dispatch called run_forge directly after checking only that the command existed. The current path blocks unmanaged/unknown RPC and requires a typed intent-bound local confirmation.",
+      "affected_backend": [
+        "lowkey/forge_tools.py",
+        "lowkey/operation_safety.py"
+      ],
+      "affected_command": [
+        "lk forge script --broadcast",
+        "lk forge script --resume",
+        "lk forge create"
+      ],
+      "description": "Native Forge script/create commands had a bypass around the direct lk send external-broadcast confirmation path.",
+      "evidence": [
+        "lowkey/forge_tools.py::_guard_forge_broadcast",
+        "tests/test_forge_tools.py::test_script_broadcast_to_unmanaged_rpc_is_blocked_before_forge",
+        "tests/test_forge_tools.py::test_yes_cannot_bypass_wrong_local_forge_confirmation",
+        "tests/test_forge_tools.py::test_local_forge_confirmation_is_invalidated_when_intent_changes"
+      ],
+      "expected_behaviour": "Unmanaged or unknown RPC broadcast is blocked before Forge starts; managed-local broadcast is separately approved against the exact local execution intent.",
+      "id": "RCF-001",
+      "implementation": "Managed process/network identity gate; bounded Solidity/config/env fingerprint; sender resolution; typed phrase; post-confirmation revalidation; --yes is not a bypass.",
+      "regression_test": [
+        "tests/test_forge_tools.py"
+      ],
+      "remaining_limitations": "The approval is for the whole script execution. Runtime-dependent multiple destinations/values/calldata are not fully precomputed; local Anvil only, and the user must inspect script imports and data reads.",
+      "reproduction_steps": [
+        "Run lk forge script <script> --rpc-url <unmanaged-RPC> --broadcast.",
+        "Run lk forge create <contract> --rpc-url <unmanaged-RPC>.",
+        "Observe that the native Forge backend is reached through forge_tools.py, outside run_cast."
+      ],
+      "severity": "Critical",
+      "status": "Fixed and verified"
+    },
+    {
+      "actual_behaviour": "The current run_generic_lab path refuses when reuse_permitted is not true before dependency/library/target transactions. Focused deployment tests pass.",
+      "affected_backend": [
+        "lowkey/lk.py::_deploy_artifact_locally",
+        "lowkey/lk.py::run_generic_lab"
+      ],
+      "affected_command": [
+        "lk deploy",
+        "lk lab generic",
+        "supporting library/dependency deployment"
+      ],
+      "description": "Generic ABI artifact deployment relied on earlier run_generic_lab preflight but did not independently recheck managed network identity immediately before the first planned transaction.",
+      "evidence": [
+        "lowkey/lk.py::run_generic_lab network_identity gate",
+        "tests/test_deployment_plan_preflight.py",
+        "tests/test_supporting_deployment_registration.py",
+        "tests/test_project_targeting.py"
+      ],
+      "expected_behaviour": "Every deployment transaction must require a process-owned, identity-verified project Anvil session at the transaction boundary.",
+      "id": "RCF-002",
+      "implementation": "Fail-closed reuse_permitted check immediately before dependency and primary deployment execution.",
+      "regression_test": [
+        "tests/test_deployment_plan_preflight.py",
+        "tests/test_supporting_deployment_registration.py",
+        "tests/test_project_targeting.py"
+      ],
+      "remaining_limitations": "The private _deploy_artifact_locally helper is still reachable only through reviewed call paths; no separate per-helper managed-session integration test is present.",
+      "reproduction_steps": [
+        "Use source/test fixture with a valid deployable artifact and an RPC that is not registered to the current project as a process-owned Lowkey Anvil session.",
+        "Request generic deployment.",
+        "Verify deployment plan aborts before any dependency/library/primary CREATE call."
+      ],
+      "severity": "Critical",
+      "status": "Fixed and verified"
+    },
+    {
+      "actual_behaviour": "run_impersonate now checks managed_session_verified before RPC mutation; existing positive-path test covers managed impersonation.",
+      "affected_backend": [
+        "lowkey/lk.py::run_impersonate",
+        "lowkey/network_manager.py"
+      ],
+      "affected_command": [
+        "lk impersonate",
+        "lk impersonate-actor"
+      ],
+      "description": "Anvil impersonation detection alone was not sufficient to prove that the endpoint was owned by a Lowkey-managed session.",
+      "evidence": [
+        "lowkey/lk.py::run_impersonate",
+        "tests/test_lk.py::LowkeyCastTests::test_impersonated_actor_configuration"
+      ],
+      "expected_behaviour": "Impersonation is allowed only on a process-owned identity-verified Lowkey-managed session.",
+      "id": "RCF-003",
+      "implementation": "Added managed-session identity gate and operation-impact record.",
+      "regression_test": [
+        "tests/test_lk.py::LowkeyCastTests::test_impersonated_actor_configuration"
+      ],
+      "remaining_limitations": "A dedicated negative test proving arbitrary Anvil-compatible RPC is rejected before request still needs adding.",
+      "reproduction_steps": [
+        "Select an arbitrary Anvil-compatible RPC that is not registered as a process-owned Lowkey network session.",
+        "Call lk impersonate <address>.",
+        "Verify no anvil_impersonateAccount RPC request is issued."
+      ],
+      "severity": "High",
+      "status": "Partially fixed"
+    },
+    {
+      "actual_behaviour": "A process identity manifest and exact RPC identity checks are now required before dump/load/stop; fork status reports UNVERIFIED rather than trusting PID liveness.",
+      "affected_backend": [
+        "lowkey/lk.py::run_fork",
+        "lowkey/lk.py::_managed_fork_identity"
+      ],
+      "affected_command": [
+        "lk fork dump",
+        "lk fork load",
+        "lk fork stop",
+        "lk fork status"
+      ],
+      "description": "Fork state dump/load/stop previously relied on Anvil detection or PID liveness rather than proving the exact Lowkey-launched process and network identity.",
+      "evidence": [
+        "lowkey/lk.py::_fork_process_identity",
+        "lowkey/lk.py::_managed_fork_identity",
+        "tests/test_lk.py::LowkeyCastTests::test_fork_state_dump_and_load"
+      ],
+      "expected_behaviour": "Fork state mutation and shutdown require the recorded Anvil executable, PID start time, port, chain ID, genesis hash and session fingerprint to match.",
+      "id": "RCF-004",
+      "implementation": "Records process start time/executable/port, RPC chain/genesis and session fingerprint; redacts fork RPC credentials from process metadata.",
+      "regression_test": [
+        "tests/test_lk.py::LowkeyCastTests::test_fork_state_dump_and_load"
+      ],
+      "remaining_limitations": "No live end-to-end test of PID reuse/process replacement against a real spawned Anvil fork was executed yet.",
+      "reproduction_steps": [
+        "Use a stale fork state file containing a PID that has been reused by a non-Anvil process.",
+        "Run lk fork stop or lk fork load.",
+        "Verify Lowkey refuses without signalling the PID, calling anvil_loadState or deleting the state file."
+      ],
+      "severity": "High",
+      "status": "Partially fixed"
+    },
+    {
+      "actual_behaviour": "The endpoint fingerprint now hashes scheme, host, port, path, username, password and query. Only one-way digests are returned.",
+      "affected_backend": [
+        "lowkey/operation_safety.py"
+      ],
+      "affected_command": [
+        "lk send",
+        "lk deploy",
+        "lk forge script",
+        "lk proxy trace",
+        "all explicit RPC commands"
+      ],
+      "description": "RPC identity fingerprints did not distinguish endpoint query-credential/project variants when the provider routed them to different networks.",
+      "evidence": [
+        "lowkey/operation_safety.py::_normalized_rpc_identity",
+        "tests/test_operation_safety.py::OperationSafetyTests::test_rpc_identity_fingerprint_distinguishes_credentials_and_project_routes"
+      ],
+      "expected_behaviour": "Endpoint identity must bind route-affecting endpoint credentials/query parameters without exposing them.",
+      "id": "RCF-005",
+      "implementation": "Credential/query-sensitive endpoint fingerprint; positive chain ID required for verified network identity.",
+      "regression_test": [
+        "tests/test_operation_safety.py"
+      ],
+      "remaining_limitations": "Provider-side routing changes not reflected in URL or chain/genesis remain undetectable without provider-specific identity metadata.",
+      "reproduction_steps": [
+        "Create two RPC URLs on one host/path with different query credentials.",
+        "Compute network identity for both at identical chain ID/genesis hash.",
+        "Verify endpoint and network fingerprints differ while raw query strings are absent from returned evidence."
+      ],
+      "severity": "High",
+      "status": "Fixed and verified"
+    },
+    {
+      "actual_behaviour": "A typed phrase binds source/config manifest, script hash, arguments, sender, managed session, environment hash and Forge version; full plan is recomputed after acknowledgement.",
+      "affected_backend": [
+        "lowkey/forge_tools.py"
+      ],
+      "affected_command": [
+        "lk forge script --broadcast",
+        "lk forge script --resume",
+        "lk forge create"
+      ],
+      "description": "Managed-local native Forge broadcast had no operation-specific confirmation after the unmanaged network guard was introduced.",
+      "evidence": [
+        "lowkey/forge_tools.py::_forge_broadcast_plan",
+        "lowkey/forge_tools.py::_guard_forge_broadcast",
+        "tests/test_forge_tools.py::test_managed_script_broadcast_requires_typed_intent_bound_confirmation",
+        "tests/test_forge_tools.py::test_yes_cannot_bypass_wrong_local_forge_confirmation",
+        "tests/test_forge_tools.py::test_local_forge_confirmation_is_invalidated_when_intent_changes",
+        "tests/test_forge_tools.py::test_forge_local_intent_changes_when_any_project_solidity_input_changes"
+      ],
+      "expected_behaviour": "Local broadcast confirmation binds the project execution inputs, sender, network session and command intent; any change invalidates it.",
+      "id": "RCF-006",
+      "implementation": "Local script/create guard, source/config/environment fingerprint, sender resolution, typed confirmation, strict non-interactive full-digest override.",
+      "regression_test": [
+        "tests/test_forge_tools.py"
+      ],
+      "remaining_limitations": "A script may read non-Solidity external files or branch on runtime state and generate unknown transaction destinations/amounts; the consent binds the whole local script execution, not a static per-transaction list.",
+      "reproduction_steps": [
+        "Use a process-owned managed local Anvil RPC and a project Forge script.",
+        "Run lk forge script <script> --rpc-url <managed-RPC> --broadcast.",
+        "Try --yes, wrong typed phrase, or changing a source file after the prompt."
+      ],
+      "severity": "High",
+      "status": "Fixed and verified"
+    },
+    {
+      "actual_behaviour": "Selector-scoped debug_traceCall/callTracer and Parity trace_call are implemented, as are mined-transaction debug_traceTransaction and trace_transaction paths. Local Anvil fixtures verify correct and mismatched delegate targets, no implementation code, selector-dependent dispatch, beacon, minimal clone, nested delegation, reverting implementation, provider limitations, and already-mined transaction traces.",
+      "affected_backend": [
+        "lowkey/evm_reachability.py",
+        "lowkey/proxy_engine.py"
+      ],
+      "affected_command": [
+        "lk proxy trace",
+        "lk proxy inspect --runtime-probe (programmatic API)"
+      ],
+      "description": "Static DELEGATECALL reachability alone could not prove that a specific proxy selector reached an expected implementation.",
+      "evidence": [
+        "lowkey/proxy_engine.py::verify_runtime_routing",
+        "lowkey/evm_reachability.py::analyze_call_trace",
+        "tests/test_proxy_runtime_trace.py"
+      ],
+      "expected_behaviour": "Runtime route claims are based on exact runtime call-frame evidence and remain scoped to the tested calldata/caller/value/block.",
+      "id": "RCF-007",
+      "implementation": "Runtime trace capture is pinned to block number/hash and rechecked; exact proxy, caller, calldata selector/hash and value are matched against observed DELEGATECALL frames; route verification is distinct from execution success; unsupported/error/inconclusive outcomes never fall back to static proof.",
+      "regression_test": [
+        "tests/test_proxy_runtime_trace.py (21 local Anvil/solc cases; verify latest full-suite result for combined test collection)"
+      ],
+      "remaining_limitations": "Evidence applies only to the exact calldata, caller, value and block/transaction traced. Transparent-admin branch coverage, multiple-client trace format parity, dynamic custom routing edge cases, and cross-client trace parity are not exhaustive.",
+      "reproduction_steps": [
+        "Deploy proxy/implementation fixtures to isolated local Anvil.",
+        "Run the trace action for a known selector/caller/value.",
+        "Compare expected implementation, selector-specific branch, wrong slot, revert, beacon, minimal clone and nested delegatecall traces."
+      ],
+      "severity": "High",
+      "status": "Fixed and verified"
+    },
+    {
+      "actual_behaviour": "Workflows now include entry_actor as unresolved, step_ordering=BREADTH_FIRST_REACHABILITY_ONLY_NOT_SEQUENTIAL_EXECUTION, and explicit limitations.",
+      "affected_backend": [
+        "lowkey/protocol_intelligence.py"
+      ],
+      "affected_command": [
+        "lk project --json",
+        "lk graph (backend response)"
+      ],
+      "description": "Static workflow step ordering could be mistaken for a real temporal execution sequence.",
+      "evidence": [
+        "lowkey/protocol_intelligence.py::build_protocol_intelligence",
+        "tests/test_protocol_intelligence_integration.py"
+      ],
+      "expected_behaviour": "Static call-graph reachability must not be described as a proven execution trace or chronological sequence.",
+      "id": "RCF-008",
+      "implementation": "Added explicit actor and ordering semantics; attached typed external call candidates and per-workflow candidate links.",
+      "regression_test": [
+        "tests/test_protocol_intelligence.py",
+        "tests/test_protocol_intelligence_integration.py"
+      ],
+      "remaining_limitations": "No multi-transaction execution graph with verified ordering is currently derived.",
+      "reproduction_steps": [
+        "Analyze a multi-function Solidity source graph.",
+        "Inspect workflow step and ordering metadata.",
+        "Confirm the response distinguishes breadth-first reachability from actual chronological order."
+      ],
+      "severity": "Medium",
+      "status": "Fixed and verified"
+    },
+    {
+      "actual_behaviour": "TYPED_EXTERNAL_CONTRACT_CALL_CANDIDATE includes interface edge, call source, explicit inheritor candidates, source lines, and runtime_verified=false.",
+      "affected_backend": [
+        "lowkey/protocol_intelligence.py",
+        "lowkey/source_index.py"
+      ],
+      "affected_command": [
+        "lk project --json",
+        "lk graph (backend response)"
+      ],
+      "description": "Typed interface calls were not linked to source-declared implementer candidates in workflow intelligence.",
+      "evidence": [
+        "lowkey/protocol_intelligence.py::_external_contract_call_candidates",
+        "tests/test_protocol_intelligence_integration.py"
+      ],
+      "expected_behaviour": "Source interface relationships should include source-backed implementer candidates without asserting deployed runtime target identity.",
+      "id": "RCF-009",
+      "implementation": "Added additive typed cross-contract relationship candidates and implementation-resolution limitations.",
+      "regression_test": [
+        "tests/test_protocol_intelligence_integration.py"
+      ],
+      "remaining_limitations": "Proxy implementations, dynamic receiver addresses, interface IDs and deployed target identity are not resolved by the source candidate.",
+      "reproduction_steps": [
+        "Analyze source containing an interface call and two contracts explicitly inheriting that interface.",
+        "Inspect cross_contract_call_candidates and the workflow external_interactions.",
+        "Verify candidates remain unresolved runtime targets."
+      ],
+      "severity": "Medium",
+      "status": "Fixed and verified"
+    },
+    {
+      "actual_behaviour": "Cache v26 fingerprints bounded dependency path additions/removals and hashes build-info content; cache is disabled for incomplete dependency scans.",
+      "affected_backend": [
+        "lowkey/source_index.py"
+      ],
+      "affected_command": [
+        "lk project",
+        "lk graph",
+        "lk link",
+        "lk fn --flow"
+      ],
+      "description": "Dependency source additions/removals could alter import resolution without changing the existing indexed dependency file contents.",
+      "evidence": [
+        "lowkey/source_index.py::_dependency_path_inventory",
+        "tests/test_source_index_cache.py"
+      ],
+      "expected_behaviour": "Cache keys must include dependency path inventory and build artifact content; incomplete inventories must not be reused.",
+      "id": "RCF-010",
+      "implementation": "Added dependency roots manifest, 50,000-path bound, safe symlink pruning, build-info hash inclusion and cache-hit completeness gate.",
+      "regression_test": [
+        "tests/test_source_index_cache.py",
+        "tests/test_source_index.py"
+      ],
+      "remaining_limitations": "The index cache still rebuilds the full affected index; it is not a component-level incremental analyzer.",
+      "reproduction_steps": [
+        "Build source index twice and confirm cache hit.",
+        "Add a Solidity source file under lib/vendor.",
+        "Build again and confirm cache miss; remove it and verify the fingerprint changes back.",
+        "Modify a Foundry build-info file and verify invalidation."
+      ],
+      "severity": "High",
+      "status": "Fixed and verified"
+    },
+    {
+      "actual_behaviour": "No original F-001..F-038 register was recovered. A separate reconstructed register with evidence, permitted statuses and no fabricated original IDs is created in this continuation.",
+      "affected_backend": [
+        "docs and prior engineering artifacts"
+      ],
+      "affected_command": [
+        "engineering documentation/reporting"
+      ],
+      "description": "The originally referenced C4 38-item functional findings tracker is not present in the accessible repository or retrieved artifacts.",
+      "evidence": [
+        "repository search for F-001..F-038 and master addendum references",
+        "docs/lowkey-implementation-continuation.md historical 13-item register"
+      ],
+      "expected_behaviour": "The original register should be recovered or replaced by an explicitly labelled reconstruction without pretending it is the original.",
+      "id": "RCF-011",
+      "implementation": "Created a separately labelled RCF register.",
+      "regression_test": [],
+      "remaining_limitations": "The original master addendum/source tracker is still required to reconcile the reconstruction with its original acceptance criteria.",
+      "reproduction_steps": [
+        "Search repository/docs/reports/history for F-001..F-038, 38-functional-findings, master engineering addendum and C4.",
+        "Search accessible Library artifacts for the same exact identifiers.",
+        "Compare recovered source references with historic 13-item dossier."
+      ],
+      "severity": "Medium",
+      "status": "Blocked"
+    },
+    {
+      "actual_behaviour": "All assembled root help roots and nested help/options are inventoried with static route evidence and matching test file references, but not every backend read/write/network/state effect or flag combination was traced/executed.",
+      "affected_backend": [
+        "bin/lk",
+        "lowkey/lk.py",
+        "specialist backends",
+        "tests"
+      ],
+      "affected_command": [
+        "all public root and nested commands"
+      ],
+      "description": "The 187/187 help invocation matrix does not trace every command flag through parser, backend, filesystem, network and state effects.",
+      "evidence": [
+        "docs/reports/lowkey-command-help-matrix-2026-11-28.json",
+        "docs/reports/lowkey-capability-preservation-matrix-2026-11-28.json"
+      ],
+      "expected_behaviour": "Every public invocation/flag should have an evidence-backed parser/launcher/backend/effects/compatibility/regression mapping.",
+      "id": "RCF-012",
+      "implementation": "Generated route/help/alias/flag/test inventory with explicit unverified side-effect fields.",
+      "regression_test": [
+        "187/187 help invocation matrix"
+      ],
+      "remaining_limitations": "Full capability-to-side-effect matrix and runtime matrix for all meaningful flags remains open.",
+      "reproduction_steps": [
+        "Open the capability preservation matrix JSON.",
+        "Compare each command/subcommand/options row with parser, launcher route, dispatcher, backend and test evidence.",
+        "Inspect entries marked not exhaustively traced."
+      ],
+      "severity": "High",
+      "status": "Partially fixed"
+    },
+    {
+      "actual_behaviour": "Full cache hit/invalidation is content-aware; cache invalidates on additions, removals, source/config/build-info changes. No component-level partial rebuild or benchmark is included.",
+      "affected_backend": [
+        "lowkey/source_index.py",
+        "lowkey/protocol_intelligence.py"
+      ],
+      "affected_command": [
+        "lk project",
+        "lk graph",
+        "lk link",
+        "lk fn --flow"
+      ],
+      "description": "Graph cache invalidation is content-aware but does not yet provide component-level incremental rebuilds or a larger-project memory/runtime baseline.",
+      "evidence": [
+        "lowkey/source_index.py::build_source_index",
+        "tests/test_source_index_cache.py"
+      ],
+      "expected_behaviour": "Changed components should be rebuilt incrementally where feasible and memory/runtime should be measured against the 8 GB workstation budget.",
+      "id": "RCF-013",
+      "implementation": "Content-aware whole-index cache and safe dependency manifest.",
+      "regression_test": [
+        "tests/test_source_index_cache.py"
+      ],
+      "remaining_limitations": "No delta graph update algorithm and no reproducible large-project memory/runtime benchmark.",
+      "reproduction_steps": [
+        "Run source index twice to measure cache hit.",
+        "Modify one Solidity source file and measure full rebuild.",
+        "Repeat on a larger dependency-heavy project and record peak memory/time."
+      ],
+      "severity": "Medium",
+      "status": "Open"
+    },
+    {
+      "actual_behaviour": "Runtime endpoints and edges are preserved as RUNTIME_TRACE observations, while source_join reports unavailable without verified deployment/network identity.",
+      "affected_backend": [
+        "lowkey/protocol_graph.py",
+        "lowkey/source_explorer.py",
+        "lowkey/protocol_intelligence.py"
+      ],
+      "affected_command": [
+        "lk project --json",
+        "lk graph",
+        "lk trace"
+      ],
+      "description": "Validated runtime graph observations remain detached from source declarations when deployment/network identity cannot be proven.",
+      "evidence": [
+        "lowkey/source_explorer.py runtime_trace_graph integration (pre-existing protected frontend/backend joining code)",
+        "lowkey/protocol_intelligence.py runtime_observations",
+        "docs/protocol-graph-evidence.md"
+      ],
+      "expected_behaviour": "Runtime trace observations should be correlated to source only after exact address, chain, deployment and implementation identity join; otherwise remain detached.",
+      "id": "RCF-014",
+      "implementation": "Static/runtime evidence remains separate; no forced source match was added.",
+      "regression_test": [
+        "tests/test_protocol_intelligence.py",
+        "existing protocol graph tests"
+      ],
+      "remaining_limitations": "A complete verified deployment/proxy mapping join from transaction trace to source function identifiers is still missing.",
+      "reproduction_steps": [
+        "Generate canonical runtime trace event stream for an address.",
+        "Generate source graph with no matching verified deployment/network identity.",
+        "Inspect whether the runtime event is preserved as detached runtime address nodes."
+      ],
+      "severity": "Medium",
+      "status": "Partially fixed"
+    },
+    {
+      "actual_behaviour": "Session tests now cover restart/resume from the event journal, event tagging, interruption after the start event but before context persistence, duplicate-start idempotency, and corruption blocking resume without modifying evidence. Clone tests verify that identifying a newly cloned untrusted project does not automatically build, test, audit, start Anvil, or synchronize security patterns. Hardhat deployment has separate review/approval gates for executable configuration and deployment scripts.",
+      "affected_backend": [
+        "lowkey/audit_context.py",
+        "lowkey/forge_tools.py",
+        "lowkey/hardhat_tools.py",
+        "lowkey/hardhat_deployment.py"
+      ],
+      "affected_command": [
+        "lk session",
+        "lk context",
+        "lk audit",
+        "lk build",
+        "lk test",
+        "lk hardhat prepare",
+        "lk deploy"
+      ],
+      "description": "Audit-session interrupted-command/corrupt-state recovery and untrusted-project execution/write safety acceptance are not yet established.",
+      "evidence": [
+        "existing audit_context/session tests",
+        "lowkey/hardhat_deployment.py::run_deploy_cli",
+        "lowkey/forge_tools.py build/test adapters"
+      ],
+      "expected_behaviour": "Session recovery must preserve evidence and project identity; untrusted project inspection must not execute user code or contact networks automatically.",
+      "id": "RCF-015",
+      "implementation": "Added isolated recovery and clone-safety regression suites. Session state can be reconstructed from the append-only journal and a corrupt journal fails closed. lk clone reports execution NOT STARTED and keeps build/audit/lab execution as separate user actions.",
+      "regression_test": [
+        "tests/test_audit_session_recovery.py (4 tests)",
+        "tests/test_untrusted_project_safety.py (2 tests)"
+      ],
+      "remaining_limitations": "Not a sandbox or complete untrusted-project security certification. Subprocess, environment, credential, network, Git hook/filter, dependency-install, cleanup, project-script, and specialist command paths still need a complete command-by-command acceptance matrix.",
+      "reproduction_steps": [
+        "Use disposable project fixture to start session and append evidence.",
+        "Simulate interruption/corrupt event/state files and attempt resume.",
+        "Inspect build/test/dependency preparation subprocess and project script execution boundaries.",
+        "Confirm basic project inspection does not run scripts or install dependencies."
+      ],
+      "severity": "High",
+      "status": "Partially fixed"
+    },
+    {
+      "actual_behaviour": "The shared multidimensional impact model and broadcast safeguards cover direct send, Forge script/create, managed deployment, impersonation, generic mutating RPC, managed-network lifecycle, fork lifecycle, and numerous wallet/actor/RPC/target/audit/project operations. External Cast sends pin pending nonce, gas limit, fee market and fee values before typed acknowledgement, bind the resolved signer, display those values, and revalidate nonce/fee viability before Cast. The local filesystem sweep now records ABI materialization, snapshots, generated tests, Chisel preludes/helpers, PoC/audit generation, central config writes, checklist/matrix/workspace state, workspace selection, managed actor registry changes, and project-fixture execution.",
+      "affected_backend": [
+        "lowkey/operation_safety.py",
+        "lowkey/lk.py",
+        "lowkey/forge_tools.py",
+        "lowkey/hardhat_deployment.py"
+      ],
+      "affected_command": [
+        "lk send",
+        "lk deploy",
+        "lk lab",
+        "lk forge",
+        "lk hardhat deploy",
+        "lk fork",
+        "lk actor",
+        "lk wallet",
+        "lk rpc",
+        "lk target",
+        "lk project",
+        "lk proxy campaign",
+        "specialist cleanup and state commands"
+      ],
+      "description": "Operation-impact instrumentation now covers direct send, Forge script/create, generic deployment, impersonation, wallet/actor/RPC/target/workspace changes, fork state and audit mutations, but not every state-changing specialist command.",
+      "evidence": [
+        "lowkey/operation_safety.py::classify_operation",
+        "lowkey/lk.py::_record_operation_impact",
+        "tests/test_operation_impact_integration.py",
+        "tests/test_forge_tools.py"
+      ],
+      "expected_behaviour": "Every material state-changing or remote operation should use the shared multidimensional classifier and precise confirmation where risk requires it.",
+      "id": "RCF-016",
+      "implementation": "Independent execution boundary/mode/impact/risk dimensions; external transaction intent digest and post-ack rebuild; nonce/gas/fee/transaction-type pinning for legacy and EIP-1559; signer/private-key and short-alias normalization checks; unresolved keystore/mnemonic/hardware/ambient signer modes fail closed; post-ack nonce and fee-cap revalidation; managed Forge broadcast intent; managed local RPC guards; pidfd fork stop; centralized save_config impact; targeted file-write and workspace/actor/network registry impact records.",
+      "regression_test": [
+        "tests/test_operation_safety.py",
+        "tests/test_operation_impact_integration.py (14 tests)",
+        "tests/test_forge_tools.py",
+        "tests/test_transaction_intent_pinning.py (16 tests)",
+        "tests/test_lk.py (fork-stop and external-confirmation integration)",
+        "tests/test_workspace_tools.py",
+        "tests/test_foundry_build.py",
+        "tests/test_network_manager.py"
+      ],
+      "remaining_limitations": "B18 remains partially complete. Proxy campaign, clone/package, every specialist administrative backend, all remaining filesystem cleanup paths, every RPC mutation method, and every state-changing command still need exhaustive side-effect tracing and confirmation-policy review. Blob and Tempo transaction modes and signer sources that cannot be safely resolved remain blocked.",
+      "reproduction_steps": [
+        "Compare the instrumented command list with the capability-preservation inventory.",
+        "Search other handlers for direct subprocess writes, RPC mutation methods, config writes and file deletion.",
+        "For each unclassified mutation, verify an impact record or explicitly blocked path."
+      ],
+      "severity": "High",
+      "status": "Partially fixed"
+    }
+  ],
+  "generated_at": "2026-11-28",
+  "historical_13_item_register_reference": "docs/lowkey-implementation-continuation.md (historical register; not equivalent to the original 38)",
+  "original_tracker_status": "NOT_RECOVERED",
+  "schema": "lowkey.reconstructed-functional-findings.v1",
+  "source_note": "This is a newly reconstructed register. It is NOT the original C4/F-001..F-038 tracker. Original tracker searches did not recover that artifact. IDs RCF-* are new reconstruction identifiers.",
+  "status_vocabulary": [
+    "Open",
+    "In progress",
+    "Fixed and verified",
+    "Partially fixed",
+    "Not reproduced",
+    "Blocked",
+    "Out of scope"
+  ],
+  "title": "RECONSTRUCTED FUNCTIONAL FINDINGS REGISTER"
+}

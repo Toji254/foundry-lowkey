@@ -1,0 +1,2680 @@
+{
+  "schema": "lowkey.remote-branch-inventory.v1",
+  "generated_at": "2026-11-28T23:28:54.647961+00:00",
+  "repository": "/home/rogue/foundry-lowkey",
+  "authoritative_ref": "origin/integration-test-drive",
+  "authoritative_sha": "b0a3b0539fffd06518bde7868d3030abe512393c",
+  "remote_ref_count": 163,
+  "ancestor_ref_count": 53,
+  "non_ancestor_ref_count": 110,
+  "entries": [
+    {
+      "ref": "origin/integration-test-drive",
+      "sha": "b0a3b0539fffd06518bde7868d3030abe512393c",
+      "date": "2026-11-28T16:57:10+03:00",
+      "subject": "fix(ci): preserve Playwright browser path across HOME isolation",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 0,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/design/figma-protocol-graph-9-2",
+      "sha": "6850de2cc63b41724d2b1c5f10ebc30e34c83ea4",
+      "date": "2026-11-28T02:03:18+03:00",
+      "subject": "design: add Figma-derived protocol graph frame reference",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "design-reference/figma/README.md",
+        "design-reference/figma/protocol-graph-frame-9-2.html"
+      ]
+    },
+    {
+      "ref": "origin/review/lowkey-consolidation-20261127",
+      "sha": "8855701bac5e048df5754b6be1933226520cc9db",
+      "date": "2026-11-27T09:19:43+03:00",
+      "subject": "fix(proxy): verify evidence-aware inspection on latest integration",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 245,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/lk-test-drive",
+      "sha": "394b70a4512e80928e90e4dad1724988c2240ae1",
+      "date": "2026-11-26T20:22:55+03:00",
+      "subject": "Clarify interchaintest capability claims",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 901,
+      "commits_only_on_branch": 12,
+      "changed_paths_from_merge_base": 12,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/research/scout-2026-11-21.md",
+        "docs/research/scout-2026-11-24.md",
+        "docs/research/scout-2026-11-26.md",
+        "lowkey/ai_harness.py",
+        "lowkey/analysis_adapters.py",
+        "lowkey/project_tools.py",
+        "lowkey/system_model.py",
+        "lowkey/test_generation.py",
+        "tests/test_analysis_adapters.py",
+        "tests/test_system_model.py",
+        "tests/test_test_generation.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/ask-help-canonical-signature-test-20261125",
+      "sha": "f86250c0f3a03353aba95426be147927fb557c12",
+      "date": "2026-11-25T13:36:32+03:00",
+      "subject": "test(ask): distinguish canonical heading from copy command",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 447,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 1,
+      "changed_paths_sample": [
+        "tests/test_command_help.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/proxy-readiness-evidence-current-stack-20261125",
+      "sha": "42a7a6c7b646531f7faa0caa7e88f835d1f49df0",
+      "date": "2026-11-25T13:33:47+03:00",
+      "subject": "fix(proxy): verify evidence-aware inspection on latest integration",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 447,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_proxy_inspection.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/structs-reference-lab-stack-depth-20261125",
+      "sha": "86cccf9ec7d97b0c3f0f906a5de9d5105b243ccc",
+      "date": "2026-11-25T13:20:46+03:00",
+      "subject": "fix(cheats): avoid stack-too-deep in structs reference lab",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 451,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/opcode-intelligence-phase1-20261125",
+      "sha": "2104e3befb26c17f98487770933cf16aa9bb7b7c",
+      "date": "2026-11-25T12:35:59+03:00",
+      "subject": "test(evm): cover fork-aware opcode decoding and OpcodeStep v1",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 464,
+      "commits_only_on_branch": 4,
+      "changed_paths_from_merge_base": 4,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "lowkey/opcode_intelligence.py",
+        "tests/test_opcode_intelligence.py",
+        "tests/test_proxy_inspection.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/hardhat-build-help-current-stack-20261125",
+      "sha": "b4282c4173d43c6e49411e3a1cd2798fdbdb7741",
+      "date": "2026-11-25T12:18:36+03:00",
+      "subject": "test(project): verify Hardhat HH502 network diagnosis",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 464,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/source-link-cli-current-stack-20261125",
+      "sha": "c9d93b4cfed2f73f4929412231c822d593e344c9",
+      "date": "2026-11-25T12:14:49+03:00",
+      "subject": "feat(cli): wire source link and source trace into lk",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 468,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/proxy-readiness-current-stack-20261125",
+      "sha": "73ffed203af2756005f2f42e552c6bd0969032db",
+      "date": "2026-11-25T12:07:46+03:00",
+      "subject": "fix(lab): rebase scoped source provenance onto current integration",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 469,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/lab-source-provenance-current-base-20261125",
+      "sha": "73ffed203af2756005f2f42e552c6bd0969032db",
+      "date": "2026-11-25T12:07:46+03:00",
+      "subject": "fix(lab): rebase scoped source provenance onto current integration",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 469,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/function-ast-inventory-current-base-20261125",
+      "sha": "33d5aed295b91b13dad8b7b8e9cad8428a856925",
+      "date": "2026-11-25T11:38:39+03:00",
+      "subject": "test(ast): assert exact declaration coverage metadata",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 471,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/function-ast-inventory-integration-20261125",
+      "sha": "64c367b0169227949e3a95325cccbe38d38932d2",
+      "date": "2026-11-25T11:35:15+03:00",
+      "subject": "docs(fn): align both help registries with inventory and query behavior",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 488,
+      "commits_only_on_branch": 6,
+      "changed_paths_from_merge_base": 5,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "lowkey/source_ast.py",
+        "lowkey/source_index.py",
+        "tests/test_function_inventory.py",
+        "tests/test_source_ast.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/target-runtime-provenance-20261125",
+      "sha": "d315d6d322bb1576245b92d74865b59a7ee97264",
+      "date": "2026-11-25T11:25:20+03:00",
+      "subject": "fix(identity): store offset-aware provenance timestamps",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 494,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/function-ast-inventory-20261125",
+      "sha": "8f0f89908b759b93fe59e063d91a5b45d0779e05",
+      "date": "2026-11-25T11:21:02+03:00",
+      "subject": "test(fn): assert unresolved call boundaries remain visible",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 498,
+      "commits_only_on_branch": 13,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "lowkey/source_ast.py",
+        "lowkey/source_index.py",
+        "tests/test_function_inventory.py",
+        "tests/test_proxy_inspection.py",
+        "tests/test_source_ast.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/proxy-readiness-inspection",
+      "sha": "a73affc0cf610b7e74552dba0331ad0a3e230145",
+      "date": "2026-11-25T11:10:01+03:00",
+      "subject": "ci: validate unified proxy inspection on current integration",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 495,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/hardhat-help-readiness-port-20261125",
+      "sha": "86cf79fc983d09a0f40cc018631e9f0a20477a86",
+      "date": "2026-11-25T11:03:29+03:00",
+      "subject": "feat(help): add complete backend-aware clean guide",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 498,
+      "commits_only_on_branch": 10,
+      "changed_paths_from_merge_base": 20,
+      "changed_paths_sample": [
+        "bin/lk",
+        "lowkey/bootstrap.py",
+        "lowkey/foundry_build.py",
+        "lowkey/hardhat_tools.py",
+        "lowkey/lab_target_scope.py",
+        "lowkey/lk.py",
+        "lowkey/project_detection.py",
+        "lowkey/source_ast.py",
+        "lowkey/source_index.py",
+        "lowkey/source_link.py",
+        "tests/test_bootstrap.py",
+        "tests/test_foundry_build.py",
+        "tests/test_function_inventory.py",
+        "tests/test_hardhat_tools.py",
+        "tests/test_install.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/link-command-help-integration-20261125",
+      "sha": "ce06c9e3139989aa3c8b5abba35f83631e35081f",
+      "date": "2026-11-25T10:57:48+03:00",
+      "subject": "fix(help): keep clean guidance inside Lowkey help",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 498,
+      "commits_only_on_branch": 19,
+      "changed_paths_from_merge_base": 11,
+      "changed_paths_sample": [
+        "lowkey/lab_target_scope.py",
+        "lowkey/lk.py",
+        "lowkey/source_ast.py",
+        "lowkey/source_index.py",
+        "lowkey/source_link.py",
+        "tests/test_function_inventory.py",
+        "tests/test_lab_target_scope.py",
+        "tests/test_link_cli_integration.py",
+        "tests/test_proxy_inspection.py",
+        "tests/test_source_ast.py",
+        "tests/test_source_link.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/project-target-label-identity-v2",
+      "sha": "1c04d9f63b748ddc756fc62a9ebaf914bcbc7c78",
+      "date": "2026-11-25T10:56:15+03:00",
+      "subject": "ci: revalidate target identity against current integration",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 505,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/hardhat-build-auto-bootstrap-20261125",
+      "sha": "b3865e2b7ecbd1b37637735aeaa2dc546ad6d3a6",
+      "date": "2026-11-25T10:54:48+03:00",
+      "subject": "fix(help): keep clean guidance inside Lowkey help",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 525,
+      "commits_only_on_branch": 19,
+      "changed_paths_from_merge_base": 13,
+      "changed_paths_sample": [
+        "bin/lk",
+        "lowkey/bootstrap.py",
+        "lowkey/foundry_build.py",
+        "lowkey/hardhat_tools.py",
+        "lowkey/lk.py",
+        "lowkey/project_detection.py",
+        "lowkey/source_link.py",
+        "tests/test_bootstrap.py",
+        "tests/test_foundry_build.py",
+        "tests/test_hardhat_tools.py",
+        "tests/test_install.py",
+        "tests/test_project_detection.py",
+        "tests/test_source_link.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/lab-source-provenance-20261125",
+      "sha": "ee4be347af72129bc3ab4056ab97f8b1cda95671",
+      "date": "2026-11-25T10:35:43+03:00",
+      "subject": "test(proxy): sync proxy help boundary tests into source scope stack",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 498,
+      "commits_only_on_branch": 9,
+      "changed_paths_from_merge_base": 8,
+      "changed_paths_sample": [
+        "lowkey/lab_target_scope.py",
+        "lowkey/lk.py",
+        "lowkey/source_ast.py",
+        "lowkey/source_index.py",
+        "tests/test_function_inventory.py",
+        "tests/test_lab_target_scope.py",
+        "tests/test_proxy_inspection.py",
+        "tests/test_source_ast.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/invocation-target-scope",
+      "sha": "f034d430c4aae89622f127c9f0beeaa2bc8eb10a",
+      "date": "2026-11-25T10:26:13+03:00",
+      "subject": "test(help): assert lab scope options appear in rendered CLI guide",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 506,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/protocol-readiness-diagnostics-20261125",
+      "sha": "bb26e7fbba997b0d7f2cb53d08e24e444054abb0",
+      "date": "2026-11-25T10:19:40+03:00",
+      "subject": "fix(proxy): clarify readiness evidence limits",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 498,
+      "commits_only_on_branch": 8,
+      "changed_paths_from_merge_base": 8,
+      "changed_paths_sample": [
+        "lowkey/lab_target_scope.py",
+        "lowkey/lk.py",
+        "lowkey/source_ast.py",
+        "lowkey/source_index.py",
+        "tests/test_function_inventory.py",
+        "tests/test_lab_target_scope.py",
+        "tests/test_proxy_inspection.py",
+        "tests/test_source_ast.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/link-command-help-integration",
+      "sha": "fd6eea39475e6f9f01899e6609a4c184699ef1da",
+      "date": "2026-11-25T09:47:14+03:00",
+      "subject": "fix(help): document trace options with accepted values",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 501,
+      "commits_only_on_branch": 7,
+      "changed_paths_from_merge_base": 4,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_function_ast_effects.py",
+        "tests/test_function_inventory_query.py",
+        "tests/test_link_cli_integration.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/function-inventory-query-semantics",
+      "sha": "f5847bf53ca1717e672d38e2534af6d975ec0011",
+      "date": "2026-11-25T09:33:56+03:00",
+      "subject": "fix(fn): distinguish contract inventory from function search",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 501,
+      "commits_only_on_branch": 3,
+      "changed_paths_from_merge_base": 3,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_function_ast_effects.py",
+        "tests/test_function_inventory_query.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/ast-backed-function-inventory",
+      "sha": "2abac739fda442b709c4b7f280544bbfb1371dc7",
+      "date": "2026-11-25T09:33:02+03:00",
+      "subject": "test(fn): provide full inventory record fixture",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 501,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_function_ast_effects.py"
+      ]
+    },
+    {
+      "ref": "origin/maintenance/audit-hardening-20261125",
+      "sha": "485d0f46eecf070abdcdabbb6fd845e588fbea5e",
+      "date": "2026-11-25T09:32:53+03:00",
+      "subject": "test(godmode): import patch for storage inference regression",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 525,
+      "commits_only_on_branch": 11,
+      "changed_paths_from_merge_base": 8,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/capability-ledger.md",
+        "lowkey/ai_harness.py",
+        "lowkey/godmode.py",
+        "lowkey/workflow_engine.py",
+        "tests/test_ai_harness.py",
+        "tests/test_auditor_workflow.py",
+        "tests/test_godmode.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/function-inventory-contract-selector",
+      "sha": "e87ec05f161efbe63f8f41c7c4a8150bf7ff7db9",
+      "date": "2026-11-25T09:05:34+03:00",
+      "subject": "fix(readiness): inspect the newly selected deployment",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 502,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/project-target-label-identity",
+      "sha": "b763f77fa3ed2b934a286578a036f0eb5831180e",
+      "date": "2026-11-25T08:53:57+03:00",
+      "subject": "test(identity): import JSON and temporary directory helpers",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 510,
+      "commits_only_on_branch": 3,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_cli_consistency.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/hardhat-build-auto-bootstrap-20261124",
+      "sha": "298d88560475122463427e150fa8688a2e7b1893",
+      "date": "2026-11-25T02:52:53+03:00",
+      "subject": "test(help): match static-evidence wording",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 526,
+      "commits_only_on_branch": 27,
+      "changed_paths_from_merge_base": 12,
+      "changed_paths_sample": [
+        "bin/lk",
+        "lowkey/bootstrap.py",
+        "lowkey/foundry_build.py",
+        "lowkey/hardhat_tools.py",
+        "lowkey/project_detection.py",
+        "lowkey/source_link.py",
+        "tests/test_bootstrap.py",
+        "tests/test_foundry_build.py",
+        "tests/test_hardhat_tools.py",
+        "tests/test_install.py",
+        "tests/test_project_detection.py",
+        "tests/test_source_link.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/token-portfolio-economics-20261124",
+      "sha": "1b067ab2c2e8c29d74766b38187f1b439d798bd5",
+      "date": "2026-11-24T22:14:54+03:00",
+      "subject": "test: wait for Anvil receipts in installed reentrancy integration",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 526,
+      "commits_only_on_branch": 19,
+      "changed_paths_from_merge_base": 13,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/token-portfolio-economics.md",
+        "install.sh",
+        "lowkey/attack_engine.py",
+        "lowkey/godmode.py",
+        "lowkey/proof_evidence.py",
+        "lowkey/token_economics.py",
+        "scripts/token-portfolio-acceptance-e2e.py",
+        "tests/test_attack_engine.py",
+        "tests/test_block_tools.py",
+        "tests/test_install.py",
+        "tests/test_proof_evidence.py",
+        "tests/test_token_economics.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/clean-help-routing-20261124",
+      "sha": "fb5ff3e09e7e5f029a7fc79a1a2d40ed67179ec1",
+      "date": "2026-11-24T22:11:37+03:00",
+      "subject": "fix(test): write valid help-routing stub",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 526,
+      "commits_only_on_branch": 3,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "bin/lk",
+        "tests/test_install.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/token-portfolio-economics-20261124",
+      "sha": "627fe9ce1c1ed49c536dffac97874d3762604851",
+      "date": "2026-11-24T21:57:36+03:00",
+      "subject": "test: keep USD source and arithmetic negative cases independent",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 526,
+      "commits_only_on_branch": 17,
+      "changed_paths_from_merge_base": 12,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "docs/token-portfolio-economics.md",
+        "install.sh",
+        "lowkey/attack_engine.py",
+        "lowkey/godmode.py",
+        "lowkey/proof_evidence.py",
+        "lowkey/token_economics.py",
+        "scripts/token-portfolio-acceptance-e2e.py",
+        "tests/test_attack_engine.py",
+        "tests/test_proof_evidence.py",
+        "tests/test_token_economics.py"
+      ]
+    },
+    {
+      "ref": "origin/tests/state-variable-visibility-20261124",
+      "sha": "dad6a4371a404567160e5809f02dcb7a5cd8f35f",
+      "date": "2026-11-24T21:41:15+03:00",
+      "subject": "feat: harden Tier 0 evidence gates and fingerprints",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 526,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/integration/port-tier0-hardening-20261124",
+      "sha": "e792f6a38ed2628522d2031e2ccf41436d357856",
+      "date": "2026-11-24T21:31:07+03:00",
+      "subject": "test: align orchestrator provenance regression with current schema",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 528,
+      "commits_only_on_branch": 10,
+      "changed_paths_from_merge_base": 3,
+      "changed_paths_sample": [
+        "README.md",
+        "lowkey/godmode.py",
+        "tests/test_tier0.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/port-compiler-graph-attack-research-20261124",
+      "sha": "605b7011f5e8ea7faa3862746dd5c9eaca88f73f",
+      "date": "2026-11-24T21:13:46+03:00",
+      "subject": "ci: fix checksum manifest newline in graph acceptance",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 528,
+      "commits_only_on_branch": 20,
+      "changed_paths_from_merge_base": 17,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/lk",
+        "docs/ai-attack-research.md",
+        "docs/attack-chain-synthesis.md",
+        "docs/protocol-graph-evidence.md",
+        "install.sh",
+        "lowkey/archetypes/_index.py",
+        "lowkey/attack_research.py",
+        "lowkey/attack_synthesis.py",
+        "lowkey/protocol_graph.py",
+        "scripts/protocol-graph-attack-synthesis-acceptance.py",
+        "tests/fixtures/acceptance/attack-synthesis/foundry.toml",
+        "tests/fixtures/acceptance/attack-synthesis/src/ChainVault.sol",
+        "tests/test_attack_research.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/port-cgroup-seccomp-sandbox-rebased-20261124",
+      "sha": "8eb7e2013bd62b656d2cdb17187c401eb457542f",
+      "date": "2026-11-24T20:23:36+03:00",
+      "subject": "docs: describe enforced sandbox capability requirements",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 529,
+      "commits_only_on_branch": 3,
+      "changed_paths_from_merge_base": 3,
+      "changed_paths_sample": [
+        "lowkey/capability_registry.py",
+        "lowkey/godmode.py",
+        "tests/test_sandbox_hardening.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/port-cgroup-seccomp-sandbox-final-20261124",
+      "sha": "69c686a9e20b2bc60d058d25570498a37828ab39",
+      "date": "2026-11-24T20:10:36+03:00",
+      "subject": "test: cover cgroup and seccomp sandbox enforcement",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 530,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/godmode.py",
+        "tests/test_sandbox_hardening.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/port-multiwave-ai-audit-20261124",
+      "sha": "9de2cba028c3a5aeef1f93d37ade03460fbaec9f",
+      "date": "2026-11-24T20:07:43+03:00",
+      "subject": "docs: clarify normal godmode review status",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 531,
+      "commits_only_on_branch": 10,
+      "changed_paths_from_merge_base": 7,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "docs/multiwave-smart-contract-audit.md",
+        "install.sh",
+        "lowkey/godmode.py",
+        "lowkey/multiwave_audit.py",
+        "tests/test_multiwave_audit.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/port-cgroup-seccomp-sandbox-20261124",
+      "sha": "bba57f56d16fb3e38244bf82cac23d4b2a2b5aac",
+      "date": "2026-11-24T19:58:18+03:00",
+      "subject": "test: cover seccomp resource limits and network allowlisting",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 532,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/godmode.py",
+        "tests/test_sandbox_hardening.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/port-mutation-verdict-hardening-20261124",
+      "sha": "e41b1e9214a3fe21d03ed2a4676a1a7af7e0eae6",
+      "date": "2026-11-24T19:56:31+03:00",
+      "subject": "fix: fail closed on unscored mutation results",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 532,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/behavioral_validation.py",
+        "tests/test_behavioral_validation.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/port-anvil-structlog-20261124",
+      "sha": "1c8139238ff2703ea76afc569d3f82ff7c0af35b",
+      "date": "2026-11-24T19:45:22+03:00",
+      "subject": "ci: compile and verify installed Anvil storage trace module",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 532,
+      "commits_only_on_branch": 11,
+      "changed_paths_from_merge_base": 11,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/p2-trace-parity.md",
+        "install.sh",
+        "lowkey/godmode.py",
+        "lowkey/proof_evidence.py",
+        "lowkey/storage_trace.py",
+        "lowkey/trace_parity.py",
+        "lowkey/trace_schema.py",
+        "tests/test_godmode.py",
+        "tests/test_storage_trace.py",
+        "tests/test_trace_schema_v2.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/port-project-actor-context-20261124",
+      "sha": "9f98a13da5821d65fe2d13032bfa36e13f17e509",
+      "date": "2026-11-24T19:40:38+03:00",
+      "subject": "feat: preview and require approval before sending transactions",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 532,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/default-send-preview-guard-20261124",
+      "sha": "e9d6a492ffdc25a43ac80cc74fdf7bc2daf9e380",
+      "date": "2026-11-24T19:31:13+03:00",
+      "subject": "test(ci): explicitly approve escrow transactions in noninteractive workflow",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 533,
+      "commits_only_on_branch": 3,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "lowkey/lk.py",
+        "tests/test_cli_consistency.py",
+        "tests/test_lk.py",
+        "tests/test_shared_rpc_options.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/actor-context-safety-20261123",
+      "sha": "02343da8c0793ae5e4bcf10b074d308474b82b85",
+      "date": "2026-11-24T18:53:52+03:00",
+      "subject": "Protect saved wallet credentials during actor reset",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 541,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 5,
+      "changed_paths_sample": [
+        "README.md",
+        "lowkey/lk.py",
+        "tests/test_command_help.py",
+        "tests/test_lk.py",
+        "tests/test_redteam_hardening.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/native-help-integration-clean-20261123",
+      "sha": "fad326a2536f75b3e8c7856a87d5c2a71fc6dffa",
+      "date": "2026-11-23T22:51:41+03:00",
+      "subject": "Render installed native tool options inside Lowkey help",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 535,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/native-help-in-place-20261123",
+      "sha": "876186208a43891502eed437ad677833b666a83a",
+      "date": "2026-11-23T22:48:57+03:00",
+      "subject": "Align help tests with native in-page options and real variations",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 537,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_command_help.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/compiler-state-variable-reads-integration-20261123",
+      "sha": "63cb132aca703e2ee34701c399a0b80c968f3b66",
+      "date": "2026-11-23T22:40:53+03:00",
+      "subject": "Add compiler-backed state variable inventory and safe scalar reads",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 537,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/compiler-state-variable-reads-20261123",
+      "sha": "86254c1d2edbf055d6d71be3d38e25f6cfda5605",
+      "date": "2026-11-23T22:36:35+03:00",
+      "subject": "Preserve actor reset safety while integrating compiler state reads",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 539,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_state_variable_reads.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/actor-reset-safety-20261123",
+      "sha": "ff5ca6d9a9b13bb4c03407382d92da8b1ebfd275",
+      "date": "2026-11-23T22:25:46+03:00",
+      "subject": "Align actor reset help test with preserved Anvil profiles",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 539,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/source-link-auditor-ux-20261123",
+      "sha": "1b8b33216318ee4cc8cfcf2ee4743e7e40811d4c",
+      "date": "2026-11-23T21:53:19+03:00",
+      "subject": "Render call trees only from the selected function's scoped source edges",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 542,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/function-source-view-ux-20261123",
+      "sha": "a0f1d765782f0c369bb0ae7786dd3e13aa5aa4a5",
+      "date": "2026-11-23T21:38:33+03:00",
+      "subject": "Assert one combined read/write row in detailed function view",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 562,
+      "commits_only_on_branch": 11,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/source_link.py",
+        "tests/test_source_link.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/source-navigation-ux-20261123",
+      "sha": "fb150156bbbfe072c326efa4f565945e34e0295e",
+      "date": "2026-11-23T20:42:47+03:00",
+      "subject": "Pin P0 matched scenarios with deterministic Anvil clock policy",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 569,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/source-navigation-redesign",
+      "sha": "68386d23638a17d905a1e8da7261b88a0f5eae46",
+      "date": "2026-11-23T02:08:49+03:00",
+      "subject": "Preserve AST storage-reference alias evidence",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 572,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/docs/capability-ledger-reconciliation-20261122",
+      "sha": "9a6585aabe79f081fc8c409b95b417db2f450cec",
+      "date": "2026-11-22T23:05:45+03:00",
+      "subject": "docs: clarify P1 and actor PR validation status",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 598,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 1,
+      "changed_paths_sample": [
+        "docs/capability-ledger.md"
+      ]
+    },
+    {
+      "ref": "origin/forensic/ast-investigation-current",
+      "sha": "8498eaac731548001176e8cc56c0c0f378dc803f",
+      "date": "2026-11-22T21:38:22+03:00",
+      "subject": "Run compiler AST acceptance cases as focused CI gates",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 598,
+      "commits_only_on_branch": 4,
+      "changed_paths_from_merge_base": 4,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "lowkey/source_ast.py",
+        "lowkey/source_index.py",
+        "tests/test_source_ast.py"
+      ]
+    },
+    {
+      "ref": "origin/forensic/ast-investigation-20261122",
+      "sha": "9b93911b4a87efca31f61700a1ad2169657c2149",
+      "date": "2026-11-22T18:41:08+03:00",
+      "subject": "Assert installed source-link command displays source origin",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 686,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/godmode-source-coverage-integrity",
+      "sha": "cfbe334bf16d15155d9156088e3b43b16735d5f0",
+      "date": "2026-11-22T11:50:28+03:00",
+      "subject": "Block Godmode when only test sources exist",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 862,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/auditor-workflow-fixture-proxy",
+      "sha": "80831f7f87bfe08799b4e36c4ca4f3a8faf7764b",
+      "date": "2026-11-19T22:13:55+03:00",
+      "subject": "Improve fixture recovery and proxy-aware auditor workflow",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 865,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 3,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_lk.py",
+        "tests/test_project_targeting.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/audit-target-proxy-workflow",
+      "sha": "0d4285a2977f7e75595b09e8f6816a30e61a0c68",
+      "date": "2026-11-19T05:27:01+03:00",
+      "subject": "Assert compacted source count matches included files",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 865,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/actor-reset-profiles",
+      "sha": "60e49a531e1e8ac0918c14cdfd5a8977848a665c",
+      "date": "2026-11-18T08:55:24+03:00",
+      "subject": "Fix actor reset scope and improve signer guidance",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 901,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 5,
+      "changed_paths_sample": [
+        "README.md",
+        "lowkey/lk.py",
+        "tests/test_command_help.py",
+        "tests/test_lk.py",
+        "tests/test_redteam_hardening.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/project-scoped-actor-context",
+      "sha": "d355ae03d9db8747dc9439c22934a6b2067be1a2",
+      "date": "2026-11-16T15:27:13+03:00",
+      "subject": "fix: restore executable installer mode",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1034,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 3,
+      "changed_paths_sample": [
+        "install.sh",
+        "lowkey/lk.py",
+        "tests/test_project_targeting.py"
+      ]
+    },
+    {
+      "ref": "origin/agent/lowkey-ux-security-upgrades",
+      "sha": "e650297b825510cd11bc4ec1f263ca6e89a431d5",
+      "date": "2026-11-16T15:26:43+03:00",
+      "subject": "Mark test broadcasts as explicitly approved",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 11,
+      "changed_paths_from_merge_base": 5,
+      "changed_paths_sample": [
+        "README.md",
+        "docs/lowkey-feature-audit.md",
+        "lowkey/lk.py",
+        "tests/test_cli_consistency.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/agent/p1-repair-integration-test-drive",
+      "sha": "34fa3a2e98dcdbfcdb0779fc40ea6d698f530e5a",
+      "date": "2026-11-16T15:23:19+03:00",
+      "subject": "Restore executable install script and guard its mode",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1037,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "install.sh",
+        "tests/test_install.py"
+      ]
+    },
+    {
+      "ref": "origin/work/feature-gap-completion-20261116",
+      "sha": "3b070552fe07a1ad4fe0b71415ddbdad1c1025b6",
+      "date": "2026-11-16T13:42:30+03:00",
+      "subject": "test: align P0 setup fixtures with supported ABI and renderer",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 166,
+      "changed_paths_from_merge_base": 71,
+      "changed_paths_sample": [
+        ".github/workflows/certora-remote-acceptance.yml",
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/lk",
+        "docs/ai-attack-research.md",
+        "docs/attack-chain-synthesis.md",
+        "docs/capability-ledger.md",
+        "docs/certora-remote-verification.md",
+        "docs/isolated-capability-completion.md",
+        "docs/multiwave-smart-contract-audit.md",
+        "docs/p2-trace-parity.md",
+        "docs/protocol-graph-evidence.md",
+        "docs/token-portfolio-economics.md",
+        "install.sh",
+        "lowkey/archetypes/_index.py"
+      ]
+    },
+    {
+      "ref": "origin/integration-upgrades-lab-20261116",
+      "sha": "6fa81b6f13c6e8ed1355de96f0365d854701e861",
+      "date": "2026-11-16T12:50:16+03:00",
+      "subject": "fix(p1): name the installed Godmode Step smoke test accurately",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 165,
+      "changed_paths_from_merge_base": 71,
+      "changed_paths_sample": [
+        ".github/workflows/certora-remote-acceptance.yml",
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/lk",
+        "docs/ai-attack-research.md",
+        "docs/attack-chain-synthesis.md",
+        "docs/capability-ledger.md",
+        "docs/certora-remote-verification.md",
+        "docs/isolated-capability-completion.md",
+        "docs/multiwave-smart-contract-audit.md",
+        "docs/p2-trace-parity.md",
+        "docs/protocol-graph-evidence.md",
+        "docs/token-portfolio-economics.md",
+        "install.sh",
+        "lowkey/archetypes/_index.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/p2-provider-resilience-port-20261116",
+      "sha": "f3448ea254bf49f96474427d3f2c2f3a0f7fc50b",
+      "date": "2026-11-16T09:22:56+03:00",
+      "subject": "test(reentrancy): align seed funding assertion with setup value",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 18,
+      "changed_paths_from_merge_base": 32,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/lk",
+        "docs/capability-ledger.md",
+        "docs/multiwave-smart-contract-audit.md",
+        "install.sh",
+        "lowkey/behavioral_validation.py",
+        "lowkey/break_engine.py",
+        "lowkey/foundry_build.py",
+        "lowkey/godmode.py",
+        "lowkey/lk.py",
+        "lowkey/multiwave_audit.py",
+        "scripts/p0-break-acceptance-e2e.py",
+        "scripts/p2-first-fork-acceptance-e2e.py",
+        "tests/fixtures/acceptance/p0-break-e2e/P0BreakCompatibility.sol"
+      ]
+    },
+    {
+      "ref": "origin/fix/anvil-storage-trace-acceptance-20261116",
+      "sha": "a9c8c84ecfe2a0e0cb40b661b38837d1382ff50c",
+      "date": "2026-11-16T09:18:57+03:00",
+      "subject": "test(reprove): cover empty structLogs storage evidence refusal",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 19,
+      "changed_paths_from_merge_base": 14,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/p2-trace-parity.md",
+        "install.sh",
+        "lowkey/godmode.py",
+        "lowkey/proof_evidence.py",
+        "lowkey/storage_trace.py",
+        "lowkey/trace_parity.py",
+        "lowkey/trace_schema.py",
+        "scripts/p2-first-fork-acceptance-e2e.py",
+        "tests/test_godmode.py",
+        "tests/test_p2_rpc_fallback.py",
+        "tests/test_proof_evidence.py",
+        "tests/test_storage_trace.py",
+        "tests/test_trace_schema_v2.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/audit-capability-completion-20261116",
+      "sha": "c33a5a6eaba2da2a5e1ae75044dc9d5a17e9b3e2",
+      "date": "2026-11-16T08:55:48+03:00",
+      "subject": "test(ci): cover P2 rate-limit fallback during fork discovery",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 16,
+      "changed_paths_from_merge_base": 13,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/p2-trace-parity.md",
+        "install.sh",
+        "lowkey/godmode.py",
+        "lowkey/proof_evidence.py",
+        "lowkey/storage_trace.py",
+        "lowkey/trace_parity.py",
+        "lowkey/trace_schema.py",
+        "scripts/p2-first-fork-acceptance-e2e.py",
+        "tests/test_p2_rpc_fallback.py",
+        "tests/test_proof_evidence.py",
+        "tests/test_storage_trace.py",
+        "tests/test_trace_schema_v2.py"
+      ]
+    },
+    {
+      "ref": "origin/work/advanced-audit-capability-completion-20261116",
+      "sha": "29c82ff75d7241459c7bf1c5f2d9137f71735f82",
+      "date": "2026-11-16T08:47:59+03:00",
+      "subject": "rebase: apply P2 provider resilience on latest advanced stack",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 11,
+      "changed_paths_from_merge_base": 32,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/lk",
+        "docs/capability-ledger.md",
+        "docs/multiwave-smart-contract-audit.md",
+        "install.sh",
+        "lowkey/behavioral_validation.py",
+        "lowkey/break_engine.py",
+        "lowkey/foundry_build.py",
+        "lowkey/godmode.py",
+        "lowkey/lk.py",
+        "lowkey/multiwave_audit.py",
+        "scripts/p0-break-acceptance-e2e.py",
+        "scripts/p2-first-fork-acceptance-e2e.py",
+        "tests/fixtures/acceptance/p0-break-e2e/P0BreakCompatibility.sol"
+      ]
+    },
+    {
+      "ref": "origin/integration/advanced-stack-reconcile-20261116",
+      "sha": "ec639949a9e6511e49139182aa4d31c66f1c1e0f",
+      "date": "2026-11-16T08:45:16+03:00",
+      "subject": "test: assert current P0 decimal funding telemetry",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 10,
+      "changed_paths_from_merge_base": 30,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/lk",
+        "docs/capability-ledger.md",
+        "docs/multiwave-smart-contract-audit.md",
+        "install.sh",
+        "lowkey/behavioral_validation.py",
+        "lowkey/break_engine.py",
+        "lowkey/foundry_build.py",
+        "lowkey/godmode.py",
+        "lowkey/lk.py",
+        "lowkey/multiwave_audit.py",
+        "scripts/p0-break-acceptance-e2e.py",
+        "tests/fixtures/acceptance/p0-break-e2e/P0BreakCompatibility.sol",
+        "tests/fixtures/acceptance/p0-break-e2e/run_campaigns.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/advanced-feature-consolidation-20261116",
+      "sha": "4d7ccb525a3e2086e0aaf38c4cc7d0b05063e54c",
+      "date": "2026-11-16T08:12:45+03:00",
+      "subject": "test: resolve P0 diagnostic artifact names by filename fallback",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 8,
+      "changed_paths_from_merge_base": 22,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/lk",
+        "docs/capability-ledger.md",
+        "docs/multiwave-smart-contract-audit.md",
+        "install.sh",
+        "lowkey/behavioral_validation.py",
+        "lowkey/foundry_build.py",
+        "lowkey/godmode.py",
+        "lowkey/lk.py",
+        "lowkey/multiwave_audit.py",
+        "scripts/p0-break-acceptance-e2e.py",
+        "scripts/p2-first-fork-acceptance-e2e.py",
+        "tests/test_behavioral_validation.py",
+        "tests/test_command_help.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/tier0-hardening-ci-20261116",
+      "sha": "d34e85b42bb38219a9fdb640c18ab3ac3aea819f",
+      "date": "2026-11-16T07:51:59+03:00",
+      "subject": "test: inspect seccomp wrapper inside systemd argv",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1182,
+      "commits_only_on_branch": 45,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        "README.md",
+        "docs/capability-ledger.md",
+        "lowkey/behavioral_validation.py",
+        "lowkey/godmode.py",
+        "tests/test_behavioral_validation.py",
+        "tests/test_tier0.py"
+      ]
+    },
+    {
+      "ref": "origin/backup/integration-test-drive-pre-advanced-stack-20261116",
+      "sha": "37ee1be2b239037f9f4971911500cecb5d55fc86",
+      "date": "2026-11-16T07:51:40+03:00",
+      "subject": "Merge pull request #72 from Toji254/feat/p3-protocol-intelligence-20261116",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 1040,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/p3-protocol-intelligence-20261116",
+      "sha": "aba6e0100faa6c8da159aa240d8b6800ef784861",
+      "date": "2026-11-16T07:41:53+03:00",
+      "subject": "fix: preserve executable installer mode for CI acceptance",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 1043,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/evm-multiwave-audit-20261116",
+      "sha": "c8e2d6f3fb1831c35c9183b978327f02397d61ea",
+      "date": "2026-11-16T07:37:17+03:00",
+      "subject": "fix: persist hunter reviews into canonical coverage ledger",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1182,
+      "commits_only_on_branch": 22,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/multiwave-smart-contract-audit.md",
+        "install.sh",
+        "lowkey/godmode.py",
+        "lowkey/multiwave_audit.py",
+        "tests/test_multiwave_audit.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/attack-family-chain-engine-20261116",
+      "sha": "7b99196ebf4054b1512eeef70de82deb1a4dcb50",
+      "date": "2026-11-16T07:01:24+03:00",
+      "subject": "docs: explain pinned adapter hashes and evidence",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 1083,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/p2-trace-parity-clean-20261116",
+      "sha": "1425fdf4de92ddc93176b3f3651087ff2a03f36e",
+      "date": "2026-11-16T06:20:15+03:00",
+      "subject": "fix(p2): use distinct default fork RPC fallback",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 1113,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/p2-trace-parity-fork-rebased-20261116",
+      "sha": "0fda829be79b0737f7a3f81cbc304fc74196fd12",
+      "date": "2026-11-16T05:50:21+03:00",
+      "subject": "Test Sourcify v2 field selection preserves exact match statuses",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1147,
+      "commits_only_on_branch": 82,
+      "changed_paths_from_merge_base": 17,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "bin/lk",
+        "docs/LowkeyForgeStateDiffRecorder.sol",
+        "docs/p2-trace-parity.md",
+        "install.sh",
+        "lowkey/forge_state_diff.py",
+        "lowkey/godmode.py",
+        "lowkey/proof_evidence.py",
+        "lowkey/trace_parity.py",
+        "lowkey/trace_schema.py",
+        "scripts/p1-reentrancy-acceptance-e2e.py",
+        "scripts/p2-first-fork-acceptance-e2e.py",
+        "tests/test_forge_state_diff.py",
+        "tests/test_godmode.py",
+        "tests/test_p2_fork_rpc.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/p2-trace-parity-fork-20261116",
+      "sha": "8ce65a425605b4aa5e87fd96ea798a26a935d945",
+      "date": "2026-11-16T05:11:09+03:00",
+      "subject": "Test measured target hash provenance and mismatch rejection",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1182,
+      "commits_only_on_branch": 55,
+      "changed_paths_from_merge_base": 15,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "bin/lk",
+        "docs/LowkeyForgeStateDiffRecorder.sol",
+        "docs/p2-trace-parity.md",
+        "install.sh",
+        "lowkey/forge_state_diff.py",
+        "lowkey/godmode.py",
+        "lowkey/proof_evidence.py",
+        "lowkey/trace_parity.py",
+        "lowkey/trace_schema.py",
+        "scripts/p2-first-fork-acceptance-e2e.py",
+        "tests/test_forge_state_diff.py",
+        "tests/test_godmode.py",
+        "tests/test_proof_evidence.py",
+        "tests/test_trace_schema_v2.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/p0-adaptive-setup-20261116",
+      "sha": "5d11f87b9da45cb76e95805a5510385ef6cc1178",
+      "date": "2026-11-16T04:56:53+03:00",
+      "subject": "Assert checksummed-safe ABI sentinel cast in generated harness",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 1148,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/tier0-hardening-20261116",
+      "sha": "e8d453a559481687d5e3a0d472e15223fc9d36d2",
+      "date": "2026-11-16T02:32:49+03:00",
+      "subject": "docs(provenance): use readable permissions for public trust key",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1182,
+      "commits_only_on_branch": 37,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        "README.md",
+        "docs/capability-ledger.md",
+        "lowkey/behavioral_validation.py",
+        "lowkey/godmode.py",
+        "tests/test_behavioral_validation.py",
+        "tests/test_tier0.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/p1-integration-merge-ready",
+      "sha": "d47891c60d8426e459187af06e842b3371278138",
+      "date": "2026-11-16T00:12:39+03:00",
+      "subject": "test(help): write valid temporary Python launcher fixtures",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 1183,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/p1-behavioral-acceptance-20261107",
+      "sha": "44af77463596c1561959d72afba571a56c12b611",
+      "date": "2026-11-15T23:19:34+03:00",
+      "subject": "test(help): normalize shell route delimiter in parity check",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1272,
+      "commits_only_on_branch": 7,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        "README.md",
+        "bin/lk",
+        "docs/capability-ledger.md",
+        "lowkey/godmode.py",
+        "lowkey/lk.py",
+        "tests/test_godmode_help.py"
+      ]
+    },
+    {
+      "ref": "origin/feat/repeat-send-same-actor-20261106",
+      "sha": "09e6f09a2c4e03e214d537de43804663e1761460",
+      "date": "2026-11-06T07:58:47+03:00",
+      "subject": "feat(send): repeat transactions from one selected actor",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 1341,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/p1-runtime-reentrancy-gate-20261107",
+      "sha": "0d13d33b91c1c2c7c82ad6f37fa7eb8f6d3f814c",
+      "date": "2026-11-06T07:38:54+03:00",
+      "subject": "Remove mutability from assertion-bearing invariant and fork tests",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 1342,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/state-variable-reads-20261106",
+      "sha": "9327edc0ba60c27230651b75492b9671ddc806de",
+      "date": "2026-11-06T06:49:20+03:00",
+      "subject": "Preserve repository tree while fixing state inventory help",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1348,
+      "commits_only_on_branch": 3,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_state_variable_reads.py"
+      ]
+    },
+    {
+      "ref": "origin/hardening/shared-foundry-toolchain",
+      "sha": "4c685c96b3164d423ffa04615a99b88bc8bb03f6",
+      "date": "2026-11-05T18:45:26+03:00",
+      "subject": "Extend retry budget for shared Foundry installation",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1394,
+      "commits_only_on_branch": 3,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "scripts/verification-investigation-e2e.py"
+      ]
+    },
+    {
+      "ref": "origin/hardening/forge-match-path-glob",
+      "sha": "9ca9234f1d535bd9722259999943f999ed795d7e",
+      "date": "2026-11-05T18:39:29+03:00",
+      "subject": "Fix reentrancy investigation fixture funding",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1394,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 1,
+      "changed_paths_sample": [
+        "scripts/verification-investigation-e2e.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/lab-resource-aware-build",
+      "sha": "3767d45526743e97bb90f10bf9920fde3719c8fe",
+      "date": "2026-11-05T14:45:53+03:00",
+      "subject": "Avoid duplicate fixture path filters in Forge test",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1492,
+      "commits_only_on_branch": 3,
+      "changed_paths_from_merge_base": 7,
+      "changed_paths_sample": [
+        "README.md",
+        "bin/lk",
+        "install.sh",
+        "lowkey/foundry_build.py",
+        "lowkey/lk.py",
+        "tests/test_foundry_build.py",
+        "tests/test_lab_resource_build.py"
+      ]
+    },
+    {
+      "ref": "origin/phase/p1-step-renderer-20261105",
+      "sha": "7e03c8038b928641bd89013370d1742050da1c86",
+      "date": "2026-11-05T11:19:15+03:00",
+      "subject": "test: remove duplicate Step sidecar policy fixture field",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1560,
+      "commits_only_on_branch": 65,
+      "changed_paths_from_merge_base": 23,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "bin/lk",
+        "docs/capability-ledger.md",
+        "docs/refs/INDEX.md",
+        "install.sh",
+        "lowkey/break_engine.py",
+        "lowkey/godmode.py",
+        "lowkey/lk.py",
+        "lowkey/proof_evidence.py",
+        "lowkey/step_renderer.py",
+        "lowkey/templates/StepHarness.sol",
+        "tests/fixtures/acceptance/p0-break-e2e/P0BreakCompatibility.sol",
+        "tests/fixtures/acceptance/p0-break-e2e/run_campaigns.py",
+        "tests/fixtures/acceptance/setup-compatibility/foundry.toml",
+        "tests/fixtures/acceptance/setup-compatibility/src/SetupTargets.sol"
+      ]
+    },
+    {
+      "ref": "origin/phase/p0-enablers-refs-20261105-r2",
+      "sha": "c789a7399dfa81bc6c42df9352d382feea6501ce",
+      "date": "2026-11-05T09:54:53+03:00",
+      "subject": "test(ci): fix stale ABI fixture and refresh runtime bytecode",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1560,
+      "commits_only_on_branch": 42,
+      "changed_paths_from_merge_base": 15,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/capability-ledger.md",
+        "docs/refs/INDEX.md",
+        "lowkey/break_engine.py",
+        "lowkey/godmode.py",
+        "lowkey/lk.py",
+        "tests/fixtures/acceptance/p0-break-e2e/P0BreakCompatibility.sol",
+        "tests/fixtures/acceptance/p0-break-e2e/run_campaigns.py",
+        "tests/fixtures/acceptance/setup-compatibility/foundry.toml",
+        "tests/fixtures/acceptance/setup-compatibility/src/SetupTargets.sol",
+        "tests/fixtures/acceptance/setup-compatibility/test/SetupCompatibility.t.sol",
+        "tests/test_break_engine.py",
+        "tests/test_lk.py",
+        "tests/test_p0_break_campaign_runner.py",
+        "tests/test_p0_setup_compatibility.py"
+      ]
+    },
+    {
+      "ref": "origin/phase/p0-enablers-refs-20261105",
+      "sha": "ba51bdfbafd720acb610506c0dfd7bcf6397852c",
+      "date": "2026-11-05T07:19:35+03:00",
+      "subject": "P0: bind optional-return approval to the explicit funded actor",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1570,
+      "commits_only_on_branch": 13,
+      "changed_paths_from_merge_base": 9,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/capability-ledger.md",
+        "docs/refs/INDEX.md",
+        "lowkey/break_engine.py",
+        "lowkey/godmode.py",
+        "tests/fixtures/acceptance/setup-compatibility/foundry.toml",
+        "tests/fixtures/acceptance/setup-compatibility/src/SetupTargets.sol",
+        "tests/fixtures/acceptance/setup-compatibility/test/SetupCompatibility.t.sol",
+        "tests/test_p0_setup_compatibility.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/break-fidelity-godmode-20261104",
+      "sha": "54c94ccc838a26ac37b3177489c54fbb8d7e9cd1",
+      "date": "2026-11-04T20:21:45+03:00",
+      "subject": "Record custody map as a delivered read-only capability",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1794,
+      "commits_only_on_branch": 66,
+      "changed_paths_from_merge_base": 12,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        ".gitignore",
+        "README.md",
+        "docs/break-coverage.md",
+        "docs/godmode-roadmap.md",
+        "lowkey/attack_library.py",
+        "lowkey/break_engine.py",
+        "lowkey/lk.py",
+        "tests/test_behavioral_validation.py",
+        "tests/test_break_engine.py",
+        "tests/test_break_harness_compile.py",
+        "tests/test_command_help.py"
+      ]
+    },
+    {
+      "ref": "origin/help-self-contained-native-options",
+      "sha": "d8475d306a660ae28358d305d93dfd0cc96aac5b",
+      "date": "2026-11-03T15:34:19+03:00",
+      "subject": "Cover every native help forwarding target",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1867,
+      "commits_only_on_branch": 10,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_command_help.py"
+      ]
+    },
+    {
+      "ref": "origin/minimal-terminal-ui",
+      "sha": "12fb3aa759ba6d25c45643e61c937746a3f2b3c8",
+      "date": "2026-11-03T12:20:53+03:00",
+      "subject": "Carry ABI-guided Chisel interface guide into compact UI branch",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 1891,
+      "commits_only_on_branch": 10,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "lowkey/lk.py",
+        "tests/test_chisel_workflow.py",
+        "tests/test_cli_consistency.py",
+        "tests/test_command_help.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/jev-decision-model-cli-20261028",
+      "sha": "2f5c41def04eb6c7fa75209400905cdb1cc630e2",
+      "date": "2026-10-28T09:05:39+03:00",
+      "subject": "Test Jev CLI and Jevos binary separation",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2051,
+      "commits_only_on_branch": 16,
+      "changed_paths_from_merge_base": 9,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/jev",
+        "bin/jev-ask",
+        "docs/jev-autonomy.md",
+        "install.sh",
+        "lowkey/jev_engine.py",
+        "lowkey/jev_orchestrator.py",
+        "tests/test_jev_orchestrator.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/jev-orchestrator-core-20261028",
+      "sha": "2f5c41def04eb6c7fa75209400905cdb1cc630e2",
+      "date": "2026-10-28T09:05:39+03:00",
+      "subject": "Test Jev CLI and Jevos binary separation",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2051,
+      "commits_only_on_branch": 16,
+      "changed_paths_from_merge_base": 9,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/jev",
+        "bin/jev-ask",
+        "docs/jev-autonomy.md",
+        "install.sh",
+        "lowkey/jev_engine.py",
+        "lowkey/jev_orchestrator.py",
+        "tests/test_jev_orchestrator.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/lh-jev-menu-fallback-20261028",
+      "sha": "328bf66e1028015d3e868a263e2c1e18e8a501ac",
+      "date": "2026-10-28T02:25:06+03:00",
+      "subject": "Fallback to extending lh function output when its source is unknown",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2052,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 1,
+      "changed_paths_sample": [
+        "scripts/install-lh-jev-shortcuts.sh"
+      ]
+    },
+    {
+      "ref": "origin/feature/jev-local-server-controls-20261028",
+      "sha": "bfde92b1390e5573b2e32dc7961d5a8cbefe0131",
+      "date": "2026-10-28T02:15:32+03:00",
+      "subject": "Restore Jev help expectations and prefer package-stable runtime import",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2053,
+      "commits_only_on_branch": 22,
+      "changed_paths_from_merge_base": 7,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/jev-autonomy.md",
+        "lowkey/ai_harness.py",
+        "lowkey/jev_engine.py",
+        "scripts/install-lh-jev-shortcuts.sh",
+        "tests/test_jev_autonomy.py",
+        "tests/test_jev_engine.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/jevos-local-provider-20261028",
+      "sha": "193de3a3cfba616f95f1ae1fe3322136425f6712",
+      "date": "2026-10-28T01:40:45+03:00",
+      "subject": "Test provider switch cancellation keeps Jevos active",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2054,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/learner-first-ai-guidance-20261027",
+      "sha": "a8c6d52d85feb29050212af83f5d224ae58832b4",
+      "date": "2026-10-28T00:53:43+03:00",
+      "subject": "Trim duplicate quick-start examples and keep exact Jev command forms in compact help",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2071,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/jev-error-classifier-benchmark-20261027",
+      "sha": "567188e2b5aa40c8788701cf3c95727b81ad8f9e",
+      "date": "2026-10-27T22:24:38+03:00",
+      "subject": "Keep Jev benchmark independent of active target selection",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2186,
+      "commits_only_on_branch": 13,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        "docs/jev-error-classifier-experiment.md",
+        "install.sh",
+        "lowkey/jev_error_benchmark.py",
+        "lowkey/lk.py",
+        "scripts/jev-error-classifier-benchmark.py",
+        "tests/test_jev_error_benchmark.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/native-ai-harness",
+      "sha": "477017377b808ca26381bf553a5feb74c6bc15d2",
+      "date": "2026-10-27T05:01:38+03:00",
+      "subject": "Surface guided AI setup and model switching in README",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2372,
+      "commits_only_on_branch": 11,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        "README.md",
+        "docs/native-ai-harness.md",
+        "lowkey/ai_harness.py",
+        "lowkey/provider_adapters.py",
+        "tests/test_ai_harness.py",
+        "tests/test_provider_adapters.py"
+      ]
+    },
+    {
+      "ref": "origin/port/native-ai-harness-to-master",
+      "sha": "f1bef0a46c0b61f0342c373b6b9512c08e3d6133",
+      "date": "2026-10-27T04:07:17+03:00",
+      "subject": "Port redacted AI error context onto current master",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2657,
+      "commits_only_on_branch": 793,
+      "changed_paths_from_merge_base": 14,
+      "changed_paths_sample": [
+        "lowkey/agent_runtime.py",
+        "lowkey/ai_harness.py",
+        "lowkey/error_context.py",
+        "lowkey/evidence_ledger.py",
+        "lowkey/experience_memory.py",
+        "lowkey/lk.py",
+        "lowkey/provider_adapters.py",
+        "lowkey/security_review.py",
+        "scripts/test-gen-ecosystem-benchmark.py",
+        "tests/fixtures/test-generation-ecosystem.json",
+        "tests/test_bootstrap.py",
+        "tests/test_project_targeting.py",
+        "tests/test_test_generation_benchmark_runner.py",
+        "tests/test_test_generation_ecosystem.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/fixture-proxy-promotion-fallback",
+      "sha": "52b4a34e066b176cd397e136c019130361e1e9ba",
+      "date": "2026-10-26T21:26:51+03:00",
+      "subject": "Cover proxy runtime length mismatch in promotion regression",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2555,
+      "commits_only_on_branch": 4,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_project_targeting.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/confidence-pools-lab-bootstrap",
+      "sha": "151ce699c5c08bf5da8994de6b3b2a821172c6da",
+      "date": "2026-10-26T20:47:03+03:00",
+      "subject": "Import os for environment discovery tests",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2556,
+      "commits_only_on_branch": 6,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_project_targeting.py"
+      ]
+    },
+    {
+      "ref": "origin/integration-help-import-fixes-20261026",
+      "sha": "1050218d39be7d68c1eebc8bb9db0a1c719da35f",
+      "date": "2026-10-26T09:38:41+03:00",
+      "subject": "Port help/import fixes to integration: tests/test_import_helper.py",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2654,
+      "commits_only_on_branch": 5,
+      "changed_paths_from_merge_base": 5,
+      "changed_paths_sample": [
+        "bin/lk",
+        "lowkey/import_helper.py",
+        "lowkey/lk.py",
+        "tests/test_command_help.py",
+        "tests/test_import_helper.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/coverage-help-aliases-20261026",
+      "sha": "02d0eccdb5c24d29e9ca22dfcad2ae50c053227e",
+      "date": "2026-10-26T09:30:58+03:00",
+      "subject": "Test import helper documents navigation and aliases",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2657,
+      "commits_only_on_branch": 601,
+      "changed_paths_from_merge_base": 11,
+      "changed_paths_sample": [
+        "bin/lk",
+        "lowkey/import_helper.py",
+        "lowkey/lk.py",
+        "scripts/test-gen-ecosystem-benchmark.py",
+        "tests/fixtures/test-generation-ecosystem.json",
+        "tests/test_bootstrap.py",
+        "tests/test_command_help.py",
+        "tests/test_import_helper.py",
+        "tests/test_project_targeting.py",
+        "tests/test_test_generation_benchmark_runner.py",
+        "tests/test_test_generation_ecosystem.py"
+      ]
+    },
+    {
+      "ref": "origin/master",
+      "sha": "5b6e5c3a9db131ad7597cd8932287c86c06c31f3",
+      "date": "2026-10-26T09:30:05+03:00",
+      "subject": "Merge remaining generic branch histories into master",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2657,
+      "commits_only_on_branch": 786,
+      "changed_paths_from_merge_base": 7,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "scripts/test-gen-ecosystem-benchmark.py",
+        "tests/fixtures/test-generation-ecosystem.json",
+        "tests/test_bootstrap.py",
+        "tests/test_project_targeting.py",
+        "tests/test_test_generation_benchmark_runner.py",
+        "tests/test_test_generation_ecosystem.py"
+      ]
+    },
+    {
+      "ref": "origin",
+      "sha": "5b6e5c3a9db131ad7597cd8932287c86c06c31f3",
+      "date": "2026-10-26T09:30:05+03:00",
+      "subject": "Merge remaining generic branch histories into master",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2657,
+      "commits_only_on_branch": 786,
+      "changed_paths_from_merge_base": 7,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "scripts/test-gen-ecosystem-benchmark.py",
+        "tests/fixtures/test-generation-ecosystem.json",
+        "tests/test_bootstrap.py",
+        "tests/test_project_targeting.py",
+        "tests/test_test_generation_benchmark_runner.py",
+        "tests/test_test_generation_ecosystem.py"
+      ]
+    },
+    {
+      "ref": "origin/test-engine-adapter-registry",
+      "sha": "c2c9fc857a46333430b4b5c63de88bb045330560",
+      "date": "2026-10-26T07:14:26+03:00",
+      "subject": "Fix test-generation validation status mapping",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2682,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/lk-coverage-gutters-20261026",
+      "sha": "c2c9fc857a46333430b4b5c63de88bb045330560",
+      "date": "2026-10-26T07:14:26+03:00",
+      "subject": "Fix test-generation validation status mapping",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2682,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/generation-validation-status-20261026",
+      "sha": "958d89beaf5f8c273dcf0b6809a1f2007a582550",
+      "date": "2026-10-26T07:04:11+03:00",
+      "subject": "Add regression test for temporary validation filenames",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2681,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/integration/all-requested-features",
+      "sha": "5cc17eec224faf0e29a825039b0f39f6ef313dd5",
+      "date": "2026-10-26T07:03:26+03:00",
+      "subject": "restore safety-critical tests/test_test_generation.py from verified adapter-registry tree",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2675,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/integrate/test-engine-adapter-registry-verification-fixes",
+      "sha": "4c2c06361ebb0f0597ee55969e7d305e7dcf3324",
+      "date": "2026-10-26T05:55:17+03:00",
+      "subject": "Test verification preflight and Forge failure semantics",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2680,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/verification-preflight-lowkey-tests",
+      "sha": "121fe8f9cb4bc50ebbd35467783e8303157a0f9d",
+      "date": "2026-10-26T05:26:57+03:00",
+      "subject": "Assert placeholder drafts use the audit draft directory",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2674,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/no-scaffold-capability-contracts-20261026",
+      "sha": "5916433e9e008dd81b896c246d0b3353a53dc966",
+      "date": "2026-10-26T05:24:22+03:00",
+      "subject": "Fail closed on incomplete generation and expand verification adapters",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2683,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/backup/integration-test-drive-pre-superior-20261026",
+      "sha": "35297dabafedfb5aaf1fa663554b7ca46134c9d1",
+      "date": "2026-10-26T03:03:23+03:00",
+      "subject": "Add curated and honest first-release notes",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2684,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/release/verification-engine-finalization",
+      "sha": "d28a839c84a10b2ffc1d2f59e2d215bf81fb8688",
+      "date": "2026-10-26T02:18:18+03:00",
+      "subject": "Document verified live engine and generated-test coverage",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2696,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/master-pre-sync-20261026",
+      "sha": "bc88e0a6b2aeada170b3b56bc32f975448c9fedd",
+      "date": "2026-10-26T01:06:45+03:00",
+      "subject": "Merge verification and test-generation release candidate",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2706,
+      "commits_only_on_branch": 8,
+      "changed_paths_from_merge_base": 7,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "lowkey/test_generation.py",
+        "scripts/test-gen-ecosystem-benchmark.py",
+        "tests/fixtures/test-generation-ecosystem.json",
+        "tests/test_test_generation.py",
+        "tests/test_test_generation_benchmark_runner.py",
+        "tests/test_test_generation_ecosystem.py"
+      ]
+    },
+    {
+      "ref": "origin/release-pre-sync-20261026",
+      "sha": "9206f07ad55c539189b5187996bf943c1c1e8a6f",
+      "date": "2026-10-26T01:02:18+03:00",
+      "subject": "Run mutation validation against executable generated unit tests",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2706,
+      "commits_only_on_branch": 7,
+      "changed_paths_from_merge_base": 7,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "lowkey/test_generation.py",
+        "scripts/test-gen-ecosystem-benchmark.py",
+        "tests/fixtures/test-generation-ecosystem.json",
+        "tests/test_test_generation.py",
+        "tests/test_test_generation_benchmark_runner.py",
+        "tests/test_test_generation_ecosystem.py"
+      ]
+    },
+    {
+      "ref": "origin/master-pre-verification-release-sync-20261025",
+      "sha": "70fbdcd9242e24c8378bbb121a8d817930c16822",
+      "date": "2026-10-25T23:07:09+03:00",
+      "subject": "Merge pull request #36 from Toji254/integration/verification-testgen-feature-import",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2712,
+      "commits_only_on_branch": 228,
+      "changed_paths_from_merge_base": 27,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "docs/test-generation-ecosystem-benchmark.md",
+        "docs/test-generation.md",
+        "docs/verification-benchmark-matrix.md",
+        "docs/verification-engine-inventory.md",
+        "install.sh",
+        "lowkey/behavioral_validation.py",
+        "lowkey/generation_plugins.py",
+        "lowkey/lk.py",
+        "lowkey/test_generation.py",
+        "lowkey/test_generation_analysis.py",
+        "lowkey/verification_adapters.py",
+        "lowkey/verification_benchmark.py",
+        "lowkey/verification_cli.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/verification-testgen-feature-import",
+      "sha": "3ce4b4f6a802d2455a8fe74a31cf0db1bc8067ff",
+      "date": "2026-10-25T23:03:43+03:00",
+      "subject": "Forward test generation validation options through plugin",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2712,
+      "commits_only_on_branch": 226,
+      "changed_paths_from_merge_base": 27,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "docs/test-generation-ecosystem-benchmark.md",
+        "docs/test-generation.md",
+        "docs/verification-benchmark-matrix.md",
+        "docs/verification-engine-inventory.md",
+        "install.sh",
+        "lowkey/behavioral_validation.py",
+        "lowkey/generation_plugins.py",
+        "lowkey/lk.py",
+        "lowkey/test_generation.py",
+        "lowkey/test_generation_analysis.py",
+        "lowkey/verification_adapters.py",
+        "lowkey/verification_benchmark.py",
+        "lowkey/verification_cli.py"
+      ]
+    },
+    {
+      "ref": "origin/integration/walkthrough-system-aware-resolved",
+      "sha": "e79c8019cb58d09420920a4741eb26e1f7f22c3a",
+      "date": "2026-10-25T22:54:11+03:00",
+      "subject": "Merge system-aware proxy resolution into current walkthrough",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2712,
+      "commits_only_on_branch": 222,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/walkthrough.py",
+        "tests/test_walkthrough.py"
+      ]
+    },
+    {
+      "ref": "origin/test-engine-adapter-registry-pre-sync-20261026",
+      "sha": "44113410e0f3e9feb5b1b1b2933d70323910f4af",
+      "date": "2026-10-25T22:52:35+03:00",
+      "subject": "Merge integration-test-drive updates into verification branch",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2712,
+      "commits_only_on_branch": 188,
+      "changed_paths_from_merge_base": 17,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "docs/verification-benchmark-matrix.md",
+        "docs/verification-engine-inventory.md",
+        "install.sh",
+        "lowkey/behavioral_validation.py",
+        "lowkey/generation_plugins.py",
+        "lowkey/lk.py",
+        "lowkey/test_generation.py",
+        "lowkey/verification_adapters.py",
+        "lowkey/verification_benchmark.py",
+        "lowkey/verification_cli.py",
+        "tests/test_behavioral_validation.py",
+        "tests/test_generation_plugins.py",
+        "tests/test_test_generation.py",
+        "tests/test_verification_adapters.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/import-browser-search-scope",
+      "sha": "3606a72298761eb5e1736286b7bedb9a9b555cc4",
+      "date": "2026-10-25T21:56:28+03:00",
+      "subject": "Restore importable packages wording in main import help",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2713,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/test-gen-ecosystem-benchmarks",
+      "sha": "6a403ee027eaf14c3c558851d0553b558f064f5e",
+      "date": "2026-10-25T19:42:49+03:00",
+      "subject": "Correct Solidity masking for comments and quoted strings",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2720,
+      "commits_only_on_branch": 100,
+      "changed_paths_from_merge_base": 13,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "docs/test-generation-ecosystem-benchmark.md",
+        "docs/test-generation.md",
+        "install.sh",
+        "lowkey/lk.py",
+        "lowkey/test_generation.py",
+        "lowkey/test_generation_analysis.py",
+        "scripts/test-gen-ecosystem-benchmark.py",
+        "tests/fixtures/test-generation-ecosystem.json",
+        "tests/test_test_generation.py",
+        "tests/test_test_generation_benchmark_runner.py",
+        "tests/test_test_generation_ecosystem.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/multi-test-generation",
+      "sha": "90aa68eba131397c022376de1643f1cf00b57f69",
+      "date": "2026-10-25T19:33:06+03:00",
+      "subject": "Update validation execution test expectation",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2720,
+      "commits_only_on_branch": 91,
+      "changed_paths_from_merge_base": 8,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "docs/test-generation.md",
+        "install.sh",
+        "lowkey/lk.py",
+        "lowkey/test_generation.py",
+        "lowkey/test_generation_analysis.py",
+        "tests/test_test_generation.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/generic-constructor-unit-guidance",
+      "sha": "5183ac172ba37606d59877e3b1663dfcb1931f0c",
+      "date": "2026-10-25T10:49:47+03:00",
+      "subject": "Expect human-readable runtime failures",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2720,
+      "commits_only_on_branch": 63,
+      "changed_paths_from_merge_base": 4,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_cli_consistency.py",
+        "tests/test_lk.py",
+        "tests/test_reliability_routing.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/live-target-lifecycle-safety",
+      "sha": "041cdf68a21913d33f9e851755db38f2fc417c43",
+      "date": "2026-10-08T19:26:33+03:00",
+      "subject": "test: isolate remaining synthetic runtime cases",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2822,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/integration/send-fixes-20261008",
+      "sha": "c1f940083f96d30b372970d60f30e36304147c56",
+      "date": "2026-10-08T08:21:55+03:00",
+      "subject": "test: add CLI consistency coverage for send and identities",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2809,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/send-identity-options-clean-20261008",
+      "sha": "2a02c31ab3aae4582e9a7584c1aa05194d6acc69",
+      "date": "2026-10-08T07:58:49+03:00",
+      "subject": "test: import patch for target alias coverage",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2851,
+      "commits_only_on_branch": 9,
+      "changed_paths_from_merge_base": 4,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_cli_consistency.py",
+        "tests/test_command_help.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/send-actor-identity-ux-20261008",
+      "sha": "2401641ba646bd3bf63177378942d8025d2dc817",
+      "date": "2026-10-08T07:51:21+03:00",
+      "subject": "test: cover send options and actor identity consistency",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2851,
+      "commits_only_on_branch": 6,
+      "changed_paths_from_merge_base": 4,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_cli_consistency.py",
+        "tests/test_command_help.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/changes-ephemeral-ux-and-eth-flag-20261008",
+      "sha": "d2e4c8147d203fcb452d84c4a04ef8d702778a92",
+      "date": "2026-10-08T07:03:55+03:00",
+      "subject": "test: keep changes recommendations transaction-free",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2851,
+      "commits_only_on_branch": 3,
+      "changed_paths_from_merge_base": 3,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_command_help.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/eth-flag-unitless-20261008",
+      "sha": "82ff3259084aa46f3a66dacf0a3187dfd1b62d64",
+      "date": "2026-10-08T06:58:34+03:00",
+      "subject": "test: cover unitless --eth parsing",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 3025,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/integration-wip-hardening-20261008",
+      "sha": "59c8742755093e6787d6e09d2476cd3b48169bea",
+      "date": "2026-10-08T05:27:19+03:00",
+      "subject": "test: expand CLI redteam hardening coverage",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2851,
+      "commits_only_on_branch": 4,
+      "changed_paths_from_merge_base": 4,
+      "changed_paths_sample": [
+        "lowkey/analysis_adapters.py",
+        "lowkey/lk.py",
+        "tests/test_analysis_adapters.py",
+        "tests/test_redteam_hardening.py"
+      ]
+    },
+    {
+      "ref": "origin/integration-stable-candidate-20261008",
+      "sha": "65e0d64db27520cdb52881c7f12b0ff70584d002",
+      "date": "2026-10-08T05:18:42+03:00",
+      "subject": "test: align no-tests finalization with normalized evidence",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2852,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/integration-pre-stable-20261008",
+      "sha": "c11745ce041a7b4c3e912ffe3682bd6e72ced6fe",
+      "date": "2026-10-08T05:00:30+03:00",
+      "subject": "test: model rg exclusion results correctly",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 2853,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feature/rg-project-search",
+      "sha": "800c0d2db29bf9c4d3a4c1fb428e968acc60a57c",
+      "date": "2026-10-08T05:00:05+03:00",
+      "subject": "test: model rg exclusion results correctly",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 3021,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 1,
+      "changed_paths_sample": [
+        "tests/test_audit_engine.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/lab-parser-regressions",
+      "sha": "53f7bb7c66c7de6a6fab2ddd4a36c02d5de60c8c",
+      "date": "2026-10-07T05:48:15+03:00",
+      "subject": "Fix lab option unpacking and state-diff success parsing",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 2881,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/master-pre-integration-local-20261008",
+      "sha": "75c5cea974bcecb850adf5a097aaa0ef1a4ad7c8",
+      "date": "2026-10-06T21:38:29+03:00",
+      "subject": "Fix stale Anvil actor recovery before sends",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 3025,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/wizard-return-values",
+      "sha": "b60cc31665025a8c600bb5aab3c934648f5a204a",
+      "date": "2026-10-06T21:14:32+03:00",
+      "subject": "test: preserve project deployment targets across invocations",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 3025,
+      "commits_only_on_branch": 10,
+      "changed_paths_from_merge_base": 4,
+      "changed_paths_sample": [
+        "lowkey/audit_engine.py",
+        "lowkey/lk.py",
+        "tests/test_lk.py",
+        "tests/test_project_targeting.py"
+      ]
+    },
+    {
+      "ref": "origin/master-pre-integration-20261008",
+      "sha": "69c9a8aaa6e47be145ef22ad3cdb7be1c724c70e",
+      "date": "2026-10-05T16:40:44+03:00",
+      "subject": "Add regression test for no-tests aggregation",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 3025,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/review/deepseek-routing-fix",
+      "sha": "b591f1224d50ca42433100e5818c9fb2dff447fa",
+      "date": "2026-10-05T05:05:06+03:00",
+      "subject": "review: DeepSeek routing fixes",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 3043,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 7,
+      "changed_paths_sample": [
+        "lowkey/analysis_adapters.py",
+        "lowkey/bootstrap.py",
+        "lowkey/lk.py",
+        "lowkey/project_detection.py",
+        "tests/test_bootstrap.py",
+        "tests/test_project_detection.py",
+        "tests/test_reliability_routing.py"
+      ]
+    },
+    {
+      "ref": "origin/reliability-hardening",
+      "sha": "5a7104cd67d882c0878b961b8a6f00cb72fd1d82",
+      "date": "2026-10-04T11:15:46+03:00",
+      "subject": "Use structured Cargo dependencies for CosmWasm detection",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 3185,
+      "commits_only_on_branch": 47,
+      "changed_paths_from_merge_base": 10,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "install.sh",
+        "lowkey/analysis_adapters.py",
+        "lowkey/audit_engine.py",
+        "lowkey/lk.py",
+        "lowkey/project_detection.py",
+        "lowkey/project_tools.py",
+        "lowkey/walkthrough.py",
+        "tests/test_analysis_adapters.py",
+        "tests/test_reliability_routing.py"
+      ]
+    },
+    {
+      "ref": "origin/lowkey/local-work-20260928",
+      "sha": "0312231a776f0012650b18b46c61809d4d0ebe6d",
+      "date": "2026-09-28T01:38:48+03:00",
+      "subject": "Preserve local Lowkey development changes",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4061,
+      "commits_only_on_branch": 1,
+      "changed_paths_from_merge_base": 1,
+      "changed_paths_sample": [
+        "lowkey/lk.py"
+      ]
+    },
+    {
+      "ref": "origin/lowkey-next-gen-lab",
+      "sha": "f999fb1537a1f7d19fd9f0fcbe053d063b506ca4",
+      "date": "2026-09-28T01:18:40+03:00",
+      "subject": "Improve local lab builds and constructor deployment wizard",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4631,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 1,
+      "changed_paths_sample": [
+        "lowkey/lk.py"
+      ]
+    },
+    {
+      "ref": "origin/walkthrough-finding-patterns",
+      "sha": "aa9c73f002bd6e6fbbf925759c22dd0e7f40842a",
+      "date": "2026-09-27T18:18:20+03:00",
+      "subject": "fix: keep lab stop independent from build",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 4064,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/walkthrough-stateful-benchmarks",
+      "sha": "0df91581e98fdda4b14c42609f97de6578962fa1",
+      "date": "2026-09-27T17:18:56+03:00",
+      "subject": "refactor: own ConfidencePool workflow recipes inside adapter",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 4099,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/walkthrough-human-readable",
+      "sha": "e377e588020888cbf466f1354bd5deafef2fa6e0",
+      "date": "2026-09-27T16:45:42+03:00",
+      "subject": "docs: document beginner walkthrough view",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 4122,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/fix/native-project-runner",
+      "sha": "f1263d8ba6c94aceb8370ff7fde2c68a30a67425",
+      "date": "2026-09-27T09:09:00+03:00",
+      "subject": "test: cover native Python runner selection",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4575,
+      "commits_only_on_branch": 21,
+      "changed_paths_from_merge_base": 8,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "install.sh",
+        "lowkey/audit_context.py",
+        "lowkey/clone_tools.py",
+        "lowkey/lk.py",
+        "lowkey/project_detection.py",
+        "tests/test_native_project_runner.py",
+        "tests/test_project_detection.py"
+      ]
+    },
+    {
+      "ref": "origin/protocol-walkthrough-engine",
+      "sha": "27741a06cd9a8171be636cabffae0b1babb074b9",
+      "date": "2026-09-27T07:52:18+03:00",
+      "subject": "test: cover learner-friendly adversarial walkthrough output",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4363,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/walkthrough.py",
+        "tests/test_walkthrough.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/project-aware-audit-unified",
+      "sha": "8117f504f36242ddd1976ccaf4f18969351822f3",
+      "date": "2026-09-27T07:41:59+03:00",
+      "subject": "feat: expose project detection from the CLI",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4575,
+      "commits_only_on_branch": 18,
+      "changed_paths_from_merge_base": 7,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "install.sh",
+        "lowkey/audit_context.py",
+        "lowkey/clone_tools.py",
+        "lowkey/lk.py",
+        "lowkey/project_detection.py",
+        "tests/test_project_detection.py"
+      ]
+    },
+    {
+      "ref": "origin/fix/project-aware-audit",
+      "sha": "e0172bf3af5fbf38bbc1448a512e2d9944657882",
+      "date": "2026-09-27T07:38:19+03:00",
+      "subject": "feat: add project-aware language and toolchain detection",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4631,
+      "commits_only_on_branch": 2,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/lk.py",
+        "lowkey/project_detection.py"
+      ]
+    },
+    {
+      "ref": "origin/walkthrough-system-aware",
+      "sha": "c30bbe97a5d6b58e4f5fe80b188ddda4ff1d97f4",
+      "date": "2026-09-24T17:07:00+03:00",
+      "subject": "Test proxy target keeps implementation contract ABI",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4977,
+      "commits_only_on_branch": 221,
+      "changed_paths_from_merge_base": 16,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "install.sh",
+        "lowkey/audit_engine.py",
+        "lowkey/clone_tools.py",
+        "lowkey/forge_tools.py",
+        "lowkey/lk.py",
+        "lowkey/system_model.py",
+        "lowkey/walkthrough.py",
+        "tests/test_audit_engine.py",
+        "tests/test_clone_tools.py",
+        "tests/test_forge_tools.py",
+        "tests/test_install.py",
+        "tests/test_lk.py",
+        "tests/test_system_model.py"
+      ]
+    },
+    {
+      "ref": "origin/project-aware-audit",
+      "sha": "3af4ee042c384b0a973f5b15b1d487b0bf0bb859",
+      "date": "2026-09-24T12:23:14+03:00",
+      "subject": "test: align audit runner and dashboard fixtures",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4977,
+      "commits_only_on_branch": 120,
+      "changed_paths_from_merge_base": 14,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "install.sh",
+        "lowkey/audit_engine.py",
+        "lowkey/clone_tools.py",
+        "lowkey/forge_tools.py",
+        "lowkey/lk.py",
+        "lowkey/project_tools.py",
+        "tests/test_audit_engine.py",
+        "tests/test_clone_tools.py",
+        "tests/test_forge_tools.py",
+        "tests/test_install.py",
+        "tests/test_lk.py",
+        "tests/test_project_tools.py"
+      ]
+    },
+    {
+      "ref": "origin/lowkey-unified-audit",
+      "sha": "81c5f45f3332446f9b71fb5f0824129e7b1f4ba7",
+      "date": "2026-09-24T05:25:46+03:00",
+      "subject": "Make npm fallback tolerate peer conflicts",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4575,
+      "commits_only_on_branch": 8,
+      "changed_paths_from_merge_base": 2,
+      "changed_paths_sample": [
+        "lowkey/clone_tools.py",
+        "lowkey/lk.py"
+      ]
+    },
+    {
+      "ref": "origin/audit-evidence-poc-engine",
+      "sha": "27b16d92b424971f4b0f8accd43dcd457cedc523",
+      "date": "2026-09-24T00:28:42+03:00",
+      "subject": "Add regression coverage for restored audit commands",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4977,
+      "commits_only_on_branch": 68,
+      "changed_paths_from_merge_base": 12,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "install.sh",
+        "lowkey/audit_engine.py",
+        "lowkey/clone_tools.py",
+        "lowkey/forge_tools.py",
+        "lowkey/lk.py",
+        "tests/test_audit_engine.py",
+        "tests/test_clone_tools.py",
+        "tests/test_forge_tools.py",
+        "tests/test_install.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/feature/lk-generate-artifacts",
+      "sha": "adeb9c2da855abac7b2c794bf74b850c8cee5720",
+      "date": "2026-09-23T15:39:12+03:00",
+      "subject": "Initialize fixture Git repo before forge-std install",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4977,
+      "commits_only_on_branch": 18,
+      "changed_paths_from_merge_base": 8,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        "README.md",
+        "bin/lk",
+        "install.sh",
+        "lowkey/generator.py",
+        "lowkey/lk.py",
+        "tests/test_generator.py",
+        "tests/test_lk.py"
+      ]
+    },
+    {
+      "ref": "origin/ux-autodetect-help",
+      "sha": "beee67bbb251b28e2aa56475b9d73bf1d653e296",
+      "date": "2026-09-23T06:59:21+03:00",
+      "subject": "Fix save config indentation",
+      "ancestor_of_authoritative": true,
+      "commits_only_on_authoritative": 4954,
+      "commits_only_on_branch": 0,
+      "changed_paths_from_merge_base": 0,
+      "changed_paths_sample": []
+    },
+    {
+      "ref": "origin/feat/lowkeycast-auditor-suite",
+      "sha": "8c664b31736c6f26bdbb18f177e78ff4683be844",
+      "date": "2026-09-23T03:37:38+03:00",
+      "subject": "Fix matrix function boundary syntax",
+      "ancestor_of_authoritative": false,
+      "commits_only_on_authoritative": 4995,
+      "commits_only_on_branch": 19,
+      "changed_paths_from_merge_base": 6,
+      "changed_paths_sample": [
+        ".github/workflows/ci.yml",
+        ".gitignore",
+        "README.md",
+        "SECURITY.md",
+        "lowkey/lk.py",
+        "tests/test_lk.py"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+{
+  "branch": "integration-test-drive",
+  "covered_paths": [
+    "ABI materialization and storage snapshot file writes",
+    "Forge script/create broadcast",
+    "Hardhat clean and Forge clean instrumentation",
+    "PoC and external audit pipeline local file effects",
+    "RPC configuration",
+    "audit session/workspace/finding/note/todo/matrix changes",
+    "central atomic save_config persistence for wallet/actor/RPC/target/session context",
+    "checklist and matrix file mutations",
+    "direct lk send",
+    "fork lifecycle",
+    "generated exploit/reproduction tests and temporary Chisel prelude/helper cleanup",
+    "impersonation",
+    "managed deployment paths",
+    "managed network create/use/stop registry/process lifecycle",
+    "managed network lifecycle",
+    "managed-network actor alias registration and active actor selection",
+    "mutating generic RPC methods",
+    "project-owned Foundry fixture execution and local state materialization",
+    "target/project configuration",
+    "wallet and actor configuration",
+    "workspace and project selection persistence including automatic lab/audit scope selection"
+  ],
+  "dimensions": {
+    "execution_boundary": [
+      "LOCAL_PROCESS",
+      "LOCAL_FILESYSTEM",
+      "MANAGED_LOCAL_EVM",
+      "EXTERNAL_EVM",
+      "EXTERNAL_SERVICE",
+      "UNKNOWN"
+    ],
+    "execution_mode": [
+      "READ_ONLY",
+      "SIMULATION",
+      "LOCAL_STATE_CHANGE",
+      "EXTERNAL_BROADCAST",
+      "ADMINISTRATIVE_ACTION",
+      "DESTRUCTIVE_ACTION",
+      "UNKNOWN"
+    ],
+    "impact_categories": [
+      "FILESYSTEM_MUTATION",
+      "BLOCKCHAIN_STATE_MUTATION",
+      "CONFIGURATION_MUTATION",
+      "PERMISSION_CHANGE",
+      "ASSET_MOVEMENT",
+      "REMOTE_SERVICE_MUTATION",
+      "UNKNOWN_IMPACT"
+    ],
+    "risk_attributes": [
+      "PRIVILEGED",
+      "POTENTIALLY_IRREVERSIBLE",
+      "VALUE_TRANSFERRING",
+      "CHANGES_AUTHORITY",
+      "CHANGES_OWNERSHIP_OR_ROLES",
+      "UNKNOWN_IMPACT"
+    ]
+  },
+  "direct_send": {
+    "automatic_parameters_pinned": [
+      "pending_nonce",
+      "gas_limit",
+      "gas_estimate_multiplier",
+      "fee_market",
+      "max_fee_per_gas",
+      "priority_fee_per_gas",
+      "legacy_gas_price",
+      "legacy_transaction_type"
+    ],
+    "confirmation_displays": [
+      "gas_limit",
+      "gas_price_or_max_fee",
+      "priority_fee",
+      "nonce",
+      "chain_override",
+      "legacy_type",
+      "intent_digest"
+    ],
+    "explicit_overrides_preserved": [
+      "--from / -f",
+      "gas_limit",
+      "gas_price",
+      "nonce",
+      "priority_gas_price"
+    ],
+    "external_typed_confirmation": true,
+    "intent_fields": [
+      "network_identity",
+      "chain_id",
+      "rpc_fingerprint",
+      "sender",
+      "destination",
+      "value",
+      "calldata_sha256",
+      "function_signature",
+      "operation_type",
+      "execution_parameters"
+    ],
+    "post_confirmation_revalidation": [
+      "pending_nonce",
+      "current_base_fee_vs_max_fee_plus_priority_fee",
+      "latest_block_gas_limit",
+      "rebuilt_transaction_intent"
+    ],
+    "unsupported_fail_closed": [
+      "Cast keystore/account signer",
+      "Ledger/Trezor signer",
+      "Tempo_specific_fee_or_nonce_modes",
+      "ambient ETH_MNEMONIC/ETH_KEYSTORE/ETH_KEYSTORE_ACCOUNT/ETH_PRIVATE_KEY",
+      "blob_transaction_types",
+      "interactive signer",
+      "mnemonic signer",
+      "unresolvable_signer"
+    ],
+    "yes_bypass_external_typed_confirmation": false
+  },
+  "evidence_files": [
+    "lowkey/operation_safety.py",
+    "lowkey/lk.py",
+    "lowkey/forge_tools.py",
+    "lowkey/hardhat_deployment.py",
+    "tests/test_operation_safety.py",
+    "tests/test_operation_impact_integration.py",
+    "tests/test_forge_tools.py",
+    "tests/test_transaction_intent_pinning.py",
+    "tests/test_lk.py"
+  ],
+  "generated_at": "2026-11-28",
+  "head": "717c1500d70fdd024283ce2c944328b992acf934",
+  "limitations": [
+    "Not every state-changing command handler has been side-effect traced.",
+    "Proxy campaign, clone/package, specialist administrative and all cleanup paths need full mutation review.",
+    "All RPC mutation methods and every meaningful command flag/alias need exhaustive effect coverage.",
+    "Blob transaction types and Tempo-specific fee/nonce schemes remain blocked pending full intent support.",
+    "Keystore, account, mnemonic, Ledger, Trezor, interactive and ambient signer modes fail closed because the actual signer cannot be safely bound by this guard.",
+    "Cross-command project/deployment/ABI/actor consistency and untrusted-project subprocess/dependency/credential/network coverage remain incomplete.",
+    "B18 is not complete."
+  ],
+  "repository": "/home/rogue/foundry-lowkey",
+  "schema": "lowkey.b18.transaction-safety.v1",
+  "status": "PARTIALLY_FIXED",
+  "tests": {
+    "focused_transaction_cli_help": 212,
+    "full_suite": {
+      "command": "python -m pytest -q -ra",
+      "failed": 0,
+      "passed": 2895,
+      "runtime_seconds": 98.76,
+      "skip_reason": "tests/test_tier0.py:343 \u2014 OpenSSL is unavailable",
+      "skipped": 1,
+      "warning": "PytestCollectionWarning: TestPlanError in lowkey/test_planner.py has an __init__ constructor",
+      "warnings": 1
+    },
+    "latest_focused": {
+      "cross_command_reliability_subset": "237 passed",
+      "graph_intelligence_and_cache": "16 passed",
+      "operation_impact_and_network_manager": "40 passed including red-team managed actor compatibility regression",
+      "operation_impact_integration": "14 passed",
+      "proxy_runtime_trace": "21 passed",
+      "session_recovery_and_untrusted_project": "6 passed",
+      "transaction_intent_pinning": "16 passed"
+    },
+    "transaction_intent_pinning": 16
+  }
+}
