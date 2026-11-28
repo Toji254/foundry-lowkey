@@ -768,6 +768,180 @@ class HalmosAdapter(NativeConfiguredAdapter):
         return result
 
 
+class KontrolAdapter(NativeConfiguredAdapter):
+    """High-memory Kontrol adapter with explicit build/proof stages.
+
+    Kontrol's CLI exit code alone is not treated as a completed proof. A proof
+    result is promoted to passed/failed only when native output exposes a
+    recognizable completed-proof summary; ambiguous output remains inconclusive.
+    """
+
+    _TEST_ID = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*\.[A-Za-z_$][A-Za-z0-9_$]*$")
+
+    def request_configuration(
+        self, project: dict[str, Any], request: dict[str, Any],
+    ) -> tuple[list[str] | None, str]:
+        explicit, reason = super().request_configuration(project, request)
+        if explicit is not None or request.get("argv") is not None:
+            return explicit, reason
+        test_id = request.get("test") or request.get("test_name")
+        if not isinstance(test_id, str) or not self._TEST_ID.fullmatch(test_id.strip()):
+            return None, (
+                "Kontrol requires request.test in Contract.testFunction form; "
+                "Lowkey will not guess which property to prove"
+            )
+        return ["prove", "--test", test_id.strip()], "Kontrol proof target validated"
+
+    def _interpret_proof_result(self, result: EngineResult) -> EngineResult:
+        output = result.raw_stdout + "\n" + result.raw_stderr
+        failure_nodes = re.search(
+            r"(?i)(\d+)\s+Failure nodes?\.\s*\((\d+)\s+pending and\s+(\d+)\s+failing\)",
+            output,
+        )
+        progress = re.search(
+            r"(?i)(\d+)\s*/\s*(\d+)\s+completed\.\s*(\d+)\s+passed\.\s*(\d+)\s+failed\.",
+            output,
+        )
+        if result.status in {"timeout", "resource_limit", "error", "unsupported"}:
+            result.metadata["result_semantics"] = f"kontrol_execution_{result.status}"
+            return result
+
+        if failure_nodes:
+            total_nodes, pending_nodes, failing_nodes = map(int, failure_nodes.groups())
+            if failing_nodes:
+                result.status = "failed"
+                result.summary = f"Kontrol reported {failing_nodes} failing proof branch(es); review the counterexample evidence"
+                semantics = "kontrol_proof_has_failing_branches"
+            elif pending_nodes:
+                result.status = "inconclusive"
+                result.summary = f"Kontrol left {pending_nodes} proof branch(es) pending; completion is not established"
+                semantics = "kontrol_proof_has_pending_branches"
+            else:
+                result.status = "passed"
+                result.summary = "Kontrol reported zero pending and zero failing proof branches"
+                semantics = "kontrol_proof_completed_no_failure_nodes"
+        elif progress:
+            completed, total, passed, failed = map(int, progress.groups())
+            if failed:
+                result.status = "failed"
+                result.summary = f"Kontrol completed with {failed} failed proof(s)"
+                semantics = "kontrol_completed_with_failed_proofs"
+            elif total > 0 and completed == total and passed == total:
+                result.status = "passed"
+                result.summary = f"Kontrol completed all {passed} selected proof(s) successfully"
+                semantics = "kontrol_all_selected_proofs_passed"
+            else:
+                result.status = "inconclusive"
+                result.summary = "Kontrol did not report completion of every selected proof"
+                semantics = "kontrol_proof_progress_incomplete"
+        elif result.exit_code not in (None, 0):
+            result.status = "error"
+            result.summary = "Kontrol exited unsuccessfully without recognizable proof-failure evidence"
+            semantics = "kontrol_cli_error_without_proof_result"
+        else:
+            result.status = "inconclusive"
+            result.summary = "Kontrol exited successfully, but Lowkey could not recognize a completed proof summary"
+            semantics = "kontrol_proof_result_not_recognized"
+
+        result.metadata["result_semantics"] = semantics
+        result.metadata["proof_result_recognized"] = bool(failure_nodes or progress)
+        return result
+
+    def run(
+        self, project: dict[str, Any], request: dict[str, Any], *,
+        budget: dict[str, Any],
+    ) -> EngineResult:
+        # Explicit argv is an expert override: execute exactly that native
+        # command and do not silently prepend or alter the requested stages.
+        if request.get("argv") is not None:
+            return self._interpret_proof_result(
+                super().run(project, request, budget=budget)
+            )
+
+        prove_argv, reason = self.request_configuration(project, request)
+        if prove_argv is None:
+            return EngineResult(self.capability.name, "unsupported", summary=reason)
+
+        build_request = {"test_kind": "formal", "argv": ["build"]}
+        build_result = ExecutableAdapter.run(self, project, build_request, budget=budget)
+        if build_result.status != "passed":
+            status = build_result.status if build_result.status in {"timeout", "resource_limit"} else "error"
+            return EngineResult(
+                engine=self.capability.name,
+                status=status,
+                exit_code=build_result.exit_code,
+                summary="Kontrol build stage did not complete; prove stage was not launched",
+                raw_stdout=build_result.raw_stdout,
+                raw_stderr=build_result.raw_stderr,
+                raw_evidence={"build": build_result.raw_evidence, "prove": None},
+                metadata={
+                    "build_status": build_result.status,
+                    "prove_status": "not_run",
+                    "result_semantics": "kontrol_build_stage_not_completed",
+                },
+                duration_seconds=build_result.duration_seconds,
+            )
+
+        try:
+            total_timeout = max(1, int(budget.get("timeout_seconds", 120)))
+        except (TypeError, ValueError):
+            total_timeout = 120
+        build_duration = build_result.duration_seconds or 0.0
+        remaining_timeout = int(total_timeout - build_duration)
+        if remaining_timeout < 1:
+            return EngineResult(
+                engine=self.capability.name,
+                status="timeout",
+                exit_code=124,
+                summary="Kontrol build consumed the campaign time budget; prove stage was not launched",
+                raw_stdout=build_result.raw_stdout,
+                raw_stderr=build_result.raw_stderr,
+                raw_evidence={"build": build_result.raw_evidence, "prove": None},
+                metadata={
+                    "build_status": build_result.status,
+                    "prove_status": "not_run",
+                    "result_semantics": "kontrol_build_consumed_time_budget",
+                },
+                duration_seconds=build_duration,
+            )
+
+        prove_budget = dict(budget)
+        prove_budget["timeout_seconds"] = remaining_timeout
+        prove_request = {"test_kind": "formal", "argv": prove_argv}
+        prove_result = ExecutableAdapter.run(self, project, prove_request, budget=prove_budget)
+        interpreted = self._interpret_proof_result(prove_result)
+        return EngineResult(
+            engine=self.capability.name,
+            status=interpreted.status,
+            exit_code=interpreted.exit_code,
+            summary=interpreted.summary,
+            raw_stdout=(
+                "=== kontrol build ===\n" + build_result.raw_stdout
+                + "\n=== kontrol prove ===\n" + interpreted.raw_stdout
+            ),
+            raw_stderr=(
+                "=== kontrol build ===\n" + build_result.raw_stderr
+                + "\n=== kontrol prove ===\n" + interpreted.raw_stderr
+            ),
+            raw_evidence={
+                "build": build_result.raw_evidence,
+                "prove": interpreted.raw_evidence,
+                "proof_result_recognized": interpreted.metadata.get("proof_result_recognized", False),
+            },
+            metadata={
+                "test_id": request.get("test") or request.get("test_name"),
+                "build_status": build_result.status,
+                "prove_status": interpreted.status,
+                "result_semantics": interpreted.metadata.get("result_semantics"),
+                "build_exit_code": build_result.exit_code,
+                "prove_exit_code": interpreted.exit_code,
+                "time_budget_seconds": total_timeout,
+                "prove_time_budget_seconds": remaining_timeout,
+            },
+            duration_seconds=round(build_duration + (interpreted.duration_seconds or 0.0), 6),
+        )
+
+
 class CertoraAdapter(NativeConfiguredAdapter):
     def request_configuration(self, project: dict[str, Any], request: dict[str, Any]) -> tuple[list[str] | None, str]:
         explicit, reason = super().request_configuration(project, request)
@@ -1195,6 +1369,7 @@ def default_registry(*, load_plugins: bool = True) -> CapabilityRegistry:
         EchidnaAdapter(EngineCapability("echidna", "echidna", ("invariant", "fuzz"), ("solidity",), ("foundry", "hardhat"), memory_class="medium", notes="Requires an explicit harness source; config is optional.")),
         MedusaAdapter(EngineCapability("medusa", "medusa", ("invariant", "fuzz"), ("solidity",), ("foundry", "hardhat"), memory_class="medium", notes="Uses medusa.json and native medusa fuzz command.")),
         HalmosAdapter(EngineCapability("halmos", "halmos", ("formal", "unit", "regression"), ("solidity",), ("foundry",), memory_class="high", notes="Symbolic testing; bounded by solver/model assumptions.")),
+        KontrolAdapter(EngineCapability("kontrol", "kontrol", ("formal",), ("solidity",), ("foundry",), ("foundry.toml",), memory_class="high", notes="Formal symbolic proofs over explicit Foundry tests; deep profile only; Kontrol must be installed separately.")),
         CertoraAdapter(EngineCapability("certora", "certoraRun", ("formal",), ("solidity",), memory_class="high", notes="Requires an explicit .conf; successful CLI exit is not proof success.")),
         ExecutableAdapter(EngineCapability("slither", "slither", (), ("solidity",), ("foundry", "hardhat", "brownie"), memory_class="low", notes="Static analysis, not a test executor or formal proof engine.")),
     ]

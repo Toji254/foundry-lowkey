@@ -371,6 +371,26 @@ class FoundryBuildPlannerTests(unittest.TestCase):
         self.assertEqual(solidity["category"], "compiler_or_source_error")
         self.assertEqual(timeout["category"], "timeout")
 
+    def test_explicit_member_selection_records_workspace_configuration_mutation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self.write(root, "package.json", '{"private": true, "workspaces": ["packages/*"]}')
+            self.write(root, "packages/perps/foundry.toml", "[profile.default]\\n")
+            with patch.object(foundry_build.forge_tools, "record_operation_impact") as record_impact:
+                selected, error = foundry_build._resolve_project_root(
+                    root, member="packages/perps"
+                )
+            self.assertIsNone(error)
+            self.assertEqual(selected, (root / "packages/perps").resolve())
+            record_impact.assert_called_once()
+            self.assertEqual(record_impact.call_args.args[1], "lk build select workspace member")
+            self.assertEqual(record_impact.call_args.kwargs["boundary"], "LOCAL_FILESYSTEM")
+            self.assertIn("CONFIGURATION_MUTATION", record_impact.call_args.kwargs["impacts"])
+            self.assertEqual(
+                project_detection.workspace_selection(root),
+                (root / "packages/perps").resolve(),
+            )
+
     def test_child_package_overrides_stale_workspace_selection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

@@ -61,6 +61,15 @@ def _resolve_project_root(
             return None, str(exc)
         if not (selected / "foundry.toml").is_file():
             return None, f"selected workspace member has no foundry.toml: {selected}"
+        forge_tools.record_operation_impact(
+            workspace,
+            "lk build select workspace member",
+            "filesystem-write",
+            boundary="LOCAL_FILESYSTEM",
+            mode="LOCAL_STATE_CHANGE",
+            impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+            irreversible=False,
+        )
         if not project_detection.set_workspace_selection(workspace, selected):
             return None, f"could not persist workspace member selection: {selected}"
         return selected, None

@@ -364,6 +364,23 @@ class ProxyInspectionTests(unittest.TestCase):
         self.assertEqual(lk._address_from_slot(word(IMPLEMENTATION)), IMPLEMENTATION)
 
 
+    def test_admin_command_explains_missing_proxy_admin_without_false_failure(self):
+        details = {
+            "is_proxy": True,
+            "kind": "ERC1967_IMPLEMENTATION_PROXY",
+            "proxy_detection_status": "DETECTED",
+            "admin": None,
+            "implementation": IMPLEMENTATION,
+            "evidence": ["non-zero implementation slot"],
+        }
+        output = io.StringIO()
+        with patch.object(lk, "inspect_proxy_details", return_value=details):
+            with contextlib.redirect_stdout(output):
+                code = lk.run_proxy_field({"target": TARGET}, "admin")
+        self.assertEqual(code, 0)
+        self.assertIn("does not establish that the proxy has no upgrade authority", output.getvalue())
+        self.assertIn("lk proxy audit", output.getvalue())
+
     def test_direct_contract_does_not_report_proxy_admin(self):
         with patch.object(
             lk, "run_cast", side_effect=self._run_cast(admin=ADMIN)

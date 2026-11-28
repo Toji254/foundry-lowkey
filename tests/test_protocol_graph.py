@@ -1,9 +1,12 @@
 import json
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
 
-from lowkey.protocol_graph import compiler_ast_graph, runtime_trace_graph, build_full_protocol_graph
+from lowkey.protocol_graph import (compiler_ast_graph, runtime_trace_graph, build_full_protocol_graph, decode_evm_instruction_pcs, decode_solidity_source_map, map_verified_runtime_program_counters)
+from lowkey.runtime_verification import RuntimeVerification
+from lowkey import audit_context
 
 
 class ProtocolGraphTests(unittest.TestCase):
@@ -153,6 +156,154 @@ class ProtocolGraphTests(unittest.TestCase):
         }
         (info_dir / "fixture.json").write_text(json.dumps(payload), encoding="utf-8")
 
+    def test_evm_disassembler_skips_push_payload_bytes(self):
+        self.assertEqual(
+            decode_evm_instruction_pcs("0x60016000556000"),
+            [0, 2, 4, 5],
+        )
+        # The final PUSH is truncated; its opcode is still one instruction.
+        self.assertEqual(decode_evm_instruction_pcs("0x61aa"), [0])
+        solidity_metadata = "a164736f6c6343000820"
+        metadata_length = len(bytes.fromhex(solidity_metadata))
+        with_metadata = "60016000556000" + solidity_metadata + metadata_length.to_bytes(2, "big").hex()
+        self.assertEqual(decode_evm_instruction_pcs(with_metadata), [0, 2, 4, 5])
+        with self.assertRaises(ValueError):
+            decode_evm_instruction_pcs("0x60__$unlinked__$")
+
+    def test_solidity_source_map_inherits_omitted_fields(self):
+        rows = decode_solidity_source_map("4:2:0:i:1;:3::o:;9")
+        self.assertEqual(rows, [
+            {"start": 4, "length": 2, "file_id": 0, "jump": "i", "modifier_depth": 1},
+            {"start": 4, "length": 3, "file_id": 0, "jump": "o", "modifier_depth": 1},
+            {"start": 9, "length": 3, "file_id": 0, "jump": "o", "modifier_depth": 1},
+        ])
+        with self.assertRaises(ValueError):
+            decode_solidity_source_map("0:1:0:x:0")
+
+    def test_runtime_pc_maps_only_after_exact_runtime_match_and_current_source_check(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source_name = "src/Vault.sol"
+            source = (
+                "pragma solidity ^0.8.20;\n"
+                "contract Vault {\n"
+                "    uint256 public value;\n"
+                "    function setValue(uint256 n) external { value = n; }\n"
+                "}\n"
+            )
+            source_path = root / source_name
+            source_path.parent.mkdir(parents=True)
+            source_path.write_text(source, encoding="utf-8")
+            source_bytes = source.encode("utf-8")
+            start = source_bytes.index(b"value = n")
+            build_info = {
+                "solcVersion": "0.8.20+commit.a1b79de6",
+                "input": {"sources": {source_name: {"content": source}}},
+                "output": {
+                    "sources": {
+                        source_name: {
+                            "id": 0,
+                            "ast": {
+                                "nodeType": "SourceUnit",
+                                "nodes": [{
+                                    "nodeType": "ContractDefinition",
+                                    "name": "Vault",
+                                    "contractKind": "contract",
+                                }],
+                            },
+                        },
+                    },
+                    "contracts": {
+                        source_name: {
+                            "Vault": {
+                                "evm": {
+                                    "deployedBytecode": {
+                                        "object": "60016000556000",
+                                        "sourceMap": (
+                                            f"0:1:0:-:0;0:1:0:-:0;{start}:9:0:-:0;0:1:0:-:0"
+                                        ),
+                                    }
+                                }
+                            }
+                        }
+                    },
+                },
+            }
+            verification = RuntimeVerification(
+                "DEPLOYED", "MATCHED", 7, 7, False, None, "MATCHED"
+            )
+            report = map_verified_runtime_program_counters(
+                root, build_info, source_name, "Vault", [4, 5, 4],
+                verification, deployed_address="0x" + "11" * 20,
+            )
+            self.assertEqual(report["status"], "SOURCE_LOCATIONS_RESOLVED", report)
+            self.assertEqual(len(report["locations"]), 2)
+            mapped = report["locations"][0]
+            self.assertEqual(mapped["program_counter"], 4)
+            self.assertEqual(mapped["source"], source_name)
+            self.assertEqual(mapped["line"], 4)
+            self.assertIn("value = n", mapped["snippet"])
+            self.assertEqual(report["source_identity"]["runtime_verification"], "MATCHED")
+
+    def test_runtime_pc_mapping_refuses_unverified_runtime_or_stale_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source_name = "src/Vault.sol"
+            source = "contract Vault { function f() external {} }\n"
+            path = root / source_name
+            path.parent.mkdir(parents=True)
+            path.write_text(source, encoding="utf-8")
+            build_info = {
+                "input": {"sources": {source_name: {"content": source}}},
+                "output": {
+                    "sources": {source_name: {"id": 0, "ast": {
+                        "nodeType": "SourceUnit",
+                        "nodes": [{"nodeType": "ContractDefinition", "name": "Vault", "contractKind": "contract"}],
+                    }}},
+                    "contracts": {source_name: {"Vault": {"evm": {"deployedBytecode": {
+                        "object": "00", "sourceMap": "0:1:0:-:0",
+                    }}}}},
+                },
+            }
+            not_verified = RuntimeVerification("DEPLOYED", "UNVERIFIED", 1, 1, False, "mismatch", "UNKNOWN")
+            blocked = map_verified_runtime_program_counters(
+                root, build_info, source_name, "Vault", [0], not_verified,
+            )
+            self.assertEqual(blocked["status"], "RUNTIME_IDENTITY_NOT_VERIFIED")
+            path.write_text(source + "// changed\n", encoding="utf-8")
+            stale = map_verified_runtime_program_counters(
+                root, build_info, source_name, "Vault", [0],
+                RuntimeVerification("DEPLOYED", "MATCHED", 1, 1, False, None, "MATCHED"),
+            )
+            self.assertEqual(stale["status"], "SOURCE_CHANGED_SINCE_COMPILATION")
+
+    def test_runtime_pc_mapping_rejects_non_instruction_offsets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source_name = "src/Vault.sol"
+            source = "contract Vault {}\n"
+            path = root / source_name
+            path.parent.mkdir(parents=True)
+            path.write_text(source, encoding="utf-8")
+            build_info = {
+                "input": {"sources": {source_name: {"content": source}}},
+                "output": {
+                    "sources": {source_name: {"id": 0, "ast": {
+                        "nodeType": "SourceUnit",
+                        "nodes": [{"nodeType": "ContractDefinition", "name": "Vault", "contractKind": "contract"}],
+                    }}},
+                    "contracts": {source_name: {"Vault": {"evm": {"deployedBytecode": {
+                        "object": "600100", "sourceMap": "0:1:0:-:0;0:1:0:-:0",
+                    }}}}},
+                },
+            }
+            result = map_verified_runtime_program_counters(
+                root, build_info, source_name, "Vault", [1],
+                RuntimeVerification("DEPLOYED", "MATCHED", 3, 3, False, None, "MATCHED"),
+            )
+            self.assertEqual(result["status"], "SOURCE_LOCATIONS_UNAVAILABLE")
+            self.assertEqual(result["unresolved"][0]["reason"], "not an instruction boundary in the verified deployed bytecode")
+
     def test_compiler_ast_graph_extracts_contract_functions_and_state_dependencies(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
@@ -223,6 +374,110 @@ class ProtocolGraphTests(unittest.TestCase):
         self.assertEqual(graph["edges"][0]["target"], "0x" + "2" * 40)
         self.assertEqual(graph["edges"][0]["run_id"], "unit-fixture")
         self.assertEqual(graph["edges"][0]["operation_kind"], "DelegateCall")
+
+    def test_runtime_graph_attaches_only_current_verified_frame_source_mapping(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / "foundry.toml").write_text('[profile.default]\nsrc = "src"\n', encoding="utf-8")
+            audit = root / ".audit" / "runtime-traces"
+            audit.mkdir(parents=True)
+            source_name = "src/Implementation.sol"
+            source = "contract Implementation { function run() external {} }\n"
+            source_path = root / source_name
+            source_path.parent.mkdir(parents=True)
+            source_path.write_text(source, encoding="utf-8")
+            source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
+            code_address = "0x" + "2" * 40
+            report = {
+                "run_id": "source-map-fixture",
+                "frame_execution": {
+                    "0": {
+                        "code_address": code_address,
+                        "storage_address": "0x" + "1" * 40,
+                        "program_counters": [0, 2],
+                    }
+                },
+                "frame_source_mappings": {
+                    "0": {
+                        "status": "SOURCE_LOCATIONS_RESOLVED",
+                        "evidence": "SOLC_DEPLOYED_BYTECODE_SOURCE_MAP_PLUS_EXACT_RUNTIME_ARTIFACT_MATCH",
+                        "source_identity": {
+                            "source": source_name,
+                            "contract": "Implementation",
+                            "source_sha256": source_hash,
+                            "deployed_address": code_address,
+                            "runtime_verification": "MATCHED",
+                        },
+                        "locations": [{
+                            "source": source_name,
+                            "program_counter": 2,
+                            "line": 1,
+                            "column": 35,
+                            "start": 34,
+                            "length": 8,
+                            "snippet": "function run()",
+                        }],
+                    }
+                },
+                "canonical_trace_events": [{
+                    "seq": 0,
+                    "backend": "anvil-calltracer",
+                    "kind": "CALL",
+                    "accessor": "0x" + "1" * 40,
+                    "account": code_address,
+                    "depth": 0,
+                    "value": "0x0",
+                    "selector": "0x12345678",
+                    "calldata": "0x12345678",
+                    "reverted": False,
+                    "storage": None,
+                    "storage_support": "declared_only",
+                }],
+            }
+            report["project_root_sha256"] = hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()
+            artifact_path = audit / "trace.json"
+            artifact_raw = json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            artifact_path.write_bytes(artifact_raw)
+            audit_context.emit(
+                "runtime-source-map-evidence",
+                root,
+                tool="source-mapping",
+                status="completed",
+                summary="test fixture source-map attestation",
+                data={
+                    "artifact_path": artifact_path.relative_to(root).as_posix(),
+                    "report_sha256": hashlib.sha256(artifact_raw).hexdigest(),
+                    "transaction_hash": "0x" + "aa" * 32,
+                    "mapping_status": "SOURCE_MAPPING_RESOLVED",
+                    "project_root_sha256": hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest(),
+                },
+            )
+            graph = runtime_trace_graph(root)
+            edge = graph["edges"][0]
+            self.assertEqual(edge["source_mapping"]["status"], "SOURCE_MAPPING_VERIFIED")
+            self.assertEqual(edge["source_mapping"]["locations"][0]["line"], 1)
+
+            # Copying an attested report to another path does not copy its journal
+            # authority. A matching JSON body alone is not enough.
+            copied_path = audit / "copied.json"
+            copied_path.write_bytes(artifact_raw)
+            copied_graph = runtime_trace_graph(root)
+            mapped_edges = [item for item in copied_graph["edges"] if "source_mapping" in item]
+            unmapped_edges = [item for item in copied_graph["edges"] if "source_mapping" not in item]
+            self.assertEqual(len(mapped_edges), 1)
+            self.assertEqual(len(unmapped_edges), 1)
+
+            # Editing the original report without a new chained attestation
+            # invalidates the content digest even if the JSON remains parseable.
+            tampered = json.loads(artifact_path.read_text(encoding="utf-8"))
+            tampered["frame_execution"]["0"]["program_counters"] = [0]
+            artifact_path.write_text(json.dumps(tampered), encoding="utf-8")
+            tampered_graph = runtime_trace_graph(root)
+            self.assertFalse(any("source_mapping" in item for item in tampered_graph["edges"]))
+
+            source_path.write_text(source + "// changed\n", encoding="utf-8")
+            stale_graph = runtime_trace_graph(root)
+            self.assertFalse(any("source_mapping" in item for item in stale_graph["edges"]))
 
     def test_runtime_graph_rejects_malformed_trace_without_guessing(self):
         with tempfile.TemporaryDirectory() as raw:

@@ -13,6 +13,11 @@ except ImportError:
     from lowkey.verification_adapters import default_registry, inspect_project, TEST_KINDS
 
 try:
+    import composite_audit
+except ImportError:
+    from lowkey import composite_audit
+
+try:
     import audit_context
 except ImportError:
     try:
@@ -45,6 +50,7 @@ def _help() -> None:
 
 Usage:
   lk verification engines [--json]
+  lk verification composite status|plan|run ...   # optional MIESC; separate from native campaigns
   lk verification run <manifest.json> [--profile light|balanced|deep]
       [--output .audit/verification/campaign.json]
   lk verification correlate <campaign-report.json> [--signal SIGNAL_ID ...]
@@ -60,7 +66,8 @@ Campaign manifest:
       "engine_config_by_engine": {
         "echidna": {"target": "test/EchidnaTarget.sol", "contract": "EchidnaTarget", "config": "echidna.yaml"},
         "medusa": {"config": "medusa.json", "target_contracts": ["EchidnaTarget"], "workers": 1},
-        "halmos": {"function": "test"}
+        "halmos": {"function": "test"},
+        "kontrol": {"test": "VaultTest.testWithdraw"}
       },
       "argv_by_engine": {
         "forge": ["test", "--fuzz-runs", "64"]
@@ -70,6 +77,8 @@ Campaign manifest:
 
 Native arguments are passed without a shell. Use engine_config_by_engine for different harness/config paths in one campaign, or argv_by_engine to override a tool with exact native arguments. Engine-specific configuration is explicit;
 unsupported/missing arguments are reported, never silently replaced with guessed commands.
+Kontrol is high-memory and deep-profile only: Lowkey runs `kontrol build` before `kontrol prove --test Contract.testName`.
+Kontrol must be installed separately; a successful CLI exit without a recognizable completed-proof summary remains inconclusive.
 """)
 
 def engine_inventory(root: Path | None = None) -> dict[str, Any]:
@@ -84,7 +93,12 @@ def engine_inventory(root: Path | None = None) -> dict[str, Any]:
         engine["supported_test_kinds"] = [
             kind for kind, item in support["test_kinds"].items() if item["supported"]
         ]
-    return {"project": project, "engines": inventory, "plugin_errors": registry.plugin_errors}
+    return {
+        "project": project,
+        "engines": inventory,
+        "composite_auditors": [composite_audit.MiescCompositeAdapter().inventory()],
+        "plugin_errors": registry.plugin_errors,
+    }
 
 
 def run_campaign_manifest(
@@ -479,6 +493,8 @@ def run_cli(args: list[str]) -> int:
         _help()
         return 0 if args else 2
     command = args[0]
+    if command == "composite":
+        return composite_audit.run_cli(args[1:], project_root=_project_root())
     if command == "engines":
         json_mode = "--json" in args[1:]
         if any(arg not in {"--json"} for arg in args[1:]):
@@ -491,6 +507,12 @@ def run_cli(args: list[str]) -> int:
         print(f"Project: {payload['project']['root']}")
         print(f"Languages: {', '.join(payload['project']['languages']) or 'unknown'}")
         print(f"Build systems: {', '.join(payload['project']['build_systems']) or 'unknown'}")
+        print("Composite auditors:")
+        for provider in payload.get("composite_auditors", []):
+            state = "available" if provider["available"] else "not installed"
+            print(f"  {provider['name']}: {state} (separate opt-in provider)")
+            print(f"    modes: {', '.join(provider['supported_modes'])}")
+            print(f"    license: {provider['license']}")
         for error in payload.get("plugin_errors", []):
             print(f"  Plugin load error [{error['plugin']}]: {error['error']}")
         for engine in payload["engines"]:
@@ -698,5 +720,5 @@ def run_cli(args: list[str]) -> int:
         if any(report["summary"].get(key, 0) for key in ("failed", "timeout", "resource_limit", "error", "unsupported", "inconclusive", "submitted")):
             return 1
         return 0
-    print("Error: expected 'engines', 'run', 'correlate', or 'investigate'. Use 'lk verification --h'.", file=sys.stderr)
+    print("Error: expected 'engines', 'composite', 'run', 'correlate', or 'investigate'. Use 'lk verification --h'.", file=sys.stderr)
     return 2

@@ -121,6 +121,75 @@ class WalkthroughTests(unittest.TestCase):
         self.assertTrue(walkthrough._is_local_rpc("http://localhost:8545"))
         self.assertFalse(walkthrough._is_local_rpc("https://example.com/rpc"))
 
+    def test_walkthrough_rpc_blocks_unknown_methods_before_network_request(self):
+        with patch("urllib.request.urlopen") as request:
+            with self.assertRaisesRegex(RuntimeError, "not allowlisted"):
+                walkthrough._rpc_call(
+                    "http://127.0.0.1:8545",
+                    "vendor_mutateState",
+                    [{"dangerous": True}],
+                )
+        request.assert_not_called()
+
+    def test_walkthrough_managed_mutation_journals_attempt_then_outcome(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return b'{"jsonrpc":"2.0","id":1,"result":null}'
+
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(walkthrough, "_ACTIVE_RPC_PROJECT_ROOT", pathlib.Path(temp)), \
+                 patch.object(walkthrough.operation_safety, "require_managed_local_evm",
+                              return_value=(True, {"managed_session_id": "test"}, None)), \
+                 patch.object(walkthrough.walkthrough_audit_context, "emit") as emit, \
+                 patch("urllib.request.urlopen", return_value=Response()) as request:
+                result = walkthrough._rpc_call(
+                    "http://127.0.0.1:8545", "anvil_setCode",
+                    ["0x" + "11" * 20, "0x6000"],
+                )
+        self.assertIsNone(result)
+        request.assert_called_once()
+        self.assertEqual(
+            [call.kwargs["status"] for call in emit.call_args_list],
+            ["attempted", "completed"],
+        )
+
+    def test_walkthrough_mutation_journal_failure_blocks_network_request(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(walkthrough, "_ACTIVE_RPC_PROJECT_ROOT", pathlib.Path(temp)), \
+                 patch.object(walkthrough.operation_safety, "require_managed_local_evm",
+                              return_value=(True, {"managed_session_id": "test"}, None)), \
+                 patch.object(walkthrough.walkthrough_audit_context, "emit",
+                              side_effect=RuntimeError("journal unavailable")), \
+                 patch("urllib.request.urlopen") as request:
+                with self.assertRaisesRegex(RuntimeError, "journal unavailable"):
+                    walkthrough._rpc_call(
+                        "http://127.0.0.1:8545", "anvil_setCode",
+                        ["0x" + "11" * 20, "0x6000"],
+                    )
+        request.assert_not_called()
+
+    def test_walkthrough_rpc_allows_known_read_only_methods(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return json.dumps({"jsonrpc": "2.0", "id": 1, "result": "0x539"}).encode()
+
+        with patch("urllib.request.urlopen", return_value=Response()) as request:
+            result = walkthrough._rpc_call("http://127.0.0.1:8545", "eth_chainId", [])
+        self.assertEqual(result, "0x539")
+        request.assert_called_once()
+
     def test_fake_builtin_edges_are_not_external_dependencies(self):
         model = walkthrough.ContractModel(
             name="BountyArena",
@@ -1848,6 +1917,9 @@ class WalkthroughTests(unittest.TestCase):
             def _bind_detected_anvil(self, _config, _info):
                 return None
 
+            def _cast_rpc_network_identity(self, _config, _rpc):
+                return {"identity_verified": True, "managed_session_verified": True, "execution_boundary": "MANAGED_LOCAL_EVM", "identity_fingerprint": "f" * 64}
+
             def discover_local_lab_script(self, _root):
                 return None
 
@@ -1860,6 +1932,31 @@ class WalkthroughTests(unittest.TestCase):
             )
         self.assertEqual(target, factory)
         self.assertEqual(contract, "DemoFactory")
+
+    def test_auto_target_resolution_blocks_unmanaged_anvil_before_lab_or_deploy(self):
+        config = {"rpc": "http://127.0.0.1:8545", "target": None}
+        calls = []
+        class Host:
+            def anvil_rpc_info(self, _config):
+                return {"url": "http://127.0.0.1:8545", "accounts": ["0x" + "a" * 40]}
+            def _bind_detected_anvil(self, _config, _info):
+                calls.append("bind")
+            def _cast_rpc_network_identity(self, _config, _rpc):
+                return {"identity_verified": True, "managed_session_verified": False, "reason": "unmanaged Anvil-compatible RPC"}
+            def discover_local_lab_script(self, _root):
+                calls.append("discover-script")
+                return "script/Deploy.s.sol"
+            def run_lab(self, _config, _args):
+                calls.append("run-lab")
+                return 0
+            def _run_project_build(self, _config, _root):
+                calls.append("build")
+                return 0
+        with patch.object(walkthrough, "_runtime_code", return_value="0x6000"), patch("sys.stderr", io.StringIO()):
+            target, contract = walkthrough._target_from_host(Host(), config, pathlib.Path("."), None, True)
+        self.assertIsNone(target)
+        self.assertIsNone(contract)
+        self.assertEqual(calls, ["bind"])
 
     def test_connection_renderer_explains_factory_lifecycle(self):
         factory = walkthrough.ContractModel(

@@ -20,6 +20,7 @@ if str(MODULE_DIR) not in sys.path:
     sys.path.insert(0, str(MODULE_DIR))
 
 import project_detection
+import forge_tools
 
 try:
     import project_tools
@@ -309,6 +310,15 @@ def main(argv: list[str] | None = None) -> int:
         workspace = _workspace(args.root)
         if args.action == "select":
             selected = resolve_member(workspace, args.selector)
+            forge_tools.record_operation_impact(
+                workspace,
+                "lk workspace select",
+                "filesystem-write",
+                boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE",
+                impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+                irreversible=False,
+            )
             if not project_detection.set_workspace_selection(workspace, selected):
                 raise ValueError(f"could not save selection for {selected}")
             print(f"Active workspace member: {selected.relative_to(workspace)}")

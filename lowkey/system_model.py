@@ -114,11 +114,20 @@ def _mask_comments(text: str) -> str:
 
 
 def _project_files(root: Path, *patterns: str) -> list[Path]:
+    """Collect project files without following links outside the selected workspace."""
+    resolved_root = root.resolve()
     seen: set[Path] = set()
     result: list[Path] = []
     for pattern in patterns:
         for path in sorted(root.glob(pattern)):
-            if path.is_file() and path not in seen:
+            try:
+                resolved_path = path.resolve(strict=True)
+                resolved_path.relative_to(resolved_root)
+            except (OSError, RuntimeError, ValueError):
+                # Dangling links, symlink loops, inaccessible paths, and links
+                # outside the workspace are not part of this project's source.
+                continue
+            if resolved_path.is_file() and path not in seen:
                 seen.add(path)
                 result.append(path)
     return result
@@ -126,11 +135,16 @@ def _project_files(root: Path, *patterns: str) -> list[Path]:
 
 def _extract_source_signals(path: Path, root: Path) -> dict[str, Any]:
     try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError:
+        resolved_root = root.resolve(strict=True)
+        resolved_path = path.resolve(strict=True)
+        resolved_path.relative_to(resolved_root)
+        # Revalidate at the read boundary and read the checked target itself.
+        # Keep the selected in-project alias as the display path in evidence.
+        raw = resolved_path.read_text(encoding="utf-8")
+        rel = path.relative_to(root).as_posix()
+    except (OSError, RuntimeError, ValueError):
         return {}
     text = _mask_comments(raw)
-    rel = path.relative_to(root).as_posix()
     actions: list[dict[str, Any]] = []
 
     patterns = [

@@ -2,6 +2,8 @@ import hashlib
 import io
 import json
 import pathlib
+import shutil
+import subprocess
 import tempfile
 import threading
 import urllib.error
@@ -174,7 +176,9 @@ class ProtocolExplorerTests(unittest.TestCase):
         path = render_explorer_html(self.index, root=self.root, output=output)
         document = path.read_text(encoding="utf-8")
         self.assertIn('id="graph"', document)
+        self.assertIn("EntryPoints", document)
         self.assertIn("Architecture", document)
+        self.assertIn(">Graph</button>", document)
         self.assertIn("Function flow", document)
         self.assertIn("Storage", document)
         self.assertIn("Asset flow", document)
@@ -185,7 +189,7 @@ class ProtocolExplorerTests(unittest.TestCase):
         self.assertIn('id="entrypoint-explorer"', document)
         self.assertIn("focus_group_ids", document)
         self.assertIn("incidentEdgesByNode", document)
-        self.assertIn("function edgeGeometry(edge)", document)
+        self.assertIn("function edgeGeometry(edge,index)", document)
         self.assertIn('id="source-drawer"', document)
         self.assertIn("Open full Solidity source", document)
         self.assertIn("function renderSourceWindow(source)", document)
@@ -196,6 +200,57 @@ class ProtocolExplorerTests(unittest.TestCase):
         self.assertIn("INTERFACE IMPLEMENTATION BINDING", document)
         self.assertIn("ASSERTED ASSUMPTION", document)
         self.assertIn("function manualBindingEdges(sourceEdges)", document)
+        self.assertIn('data-intelligence-view="brief"', document)
+        self.assertIn('data-intelligence-view="workflows"', document)
+        self.assertIn('data-intelligence-view="flow"', document)
+        self.assertIn('data-intelligence-view="graph"', document)
+        self.assertIn("Flow Explorer", document)
+        self.assertIn("function renderFlowExplorerPanel()", document)
+        self.assertIn("flow-workbench-header", document)
+        self.assertIn("flow-tree-pane", document)
+        self.assertIn("flow-source-pane", document)
+        self.assertIn("flow-arrow-connector", document)
+        self.assertIn("M12 0 V27 M6 21 L12 29 L18 21", document)
+        self.assertIn("function appendArrow(parent,edge,targetLabel)", document)
+        self.assertIn("flow-workspace-active", document)
+        self.assertIn("← Overview", document)
+        self.assertIn("Open contract in graph", document)
+        self.assertIn("function startFlowPanelResize", document)
+        self.assertIn("function applyFlowPanelState", document)
+        self.assertIn("flow-outer-resizer", document)
+        self.assertIn("flow-max-inspector", document)
+        self.assertIn("function relationshipShortLabel(kind)", document)
+        self.assertIn("function relationshipStatusLabel(edge)", document)
+        self.assertIn('DIRECT:"The target was found in code"', document)
+        self.assertNotIn('"flow-status",(edge.resolution||"UNKNOWN")', document)
+        self.assertIn("Line tail = FROM (source); arrowhead = TO (target)", document)
+        self.assertIn("Hover or select a line to see its relationship as a plain-language verb", document)
+        self.assertIn("relationshipShortLabel(e.kind)", document)
+        self.assertIn('CONTAINS:relationshipDefinition("Declaration ownership","Contains declaration"', document)
+        self.assertIn("edge-label-visible", document)
+        self.assertIn("const revealEdgeLabel=function(event)", document)
+        self.assertIn("const hideEdgeLabel=function()", document)
+        self.assertIn("#graph .edge-label.edge-label-visible{display:block!important", document)
+        self.assertIn("function ensureGraphArrowMarkers()", document)
+        self.assertIn("function appendGraphArrowMarker(defs,id,color)", document)
+        self.assertIn('const graphArrowFamilies={call:"CALLS",state:"READS",interface:"EXTERNAL_CALL",static:"INHERITS",asset:"ASSET_FLOW",runtime:"RUNTIME_CALL_OBSERVED",structure:"CONTAINS",error:"REVERTS",unknown:"UNKNOWN"};', document)
+        self.assertIn('markerUnits:"strokeWidth"', document)
+        self.assertIn('markerWidth:"10"', document)
+        self.assertIn('markerHeight:"8"', document)
+        self.assertIn('orient:"auto"', document)
+        self.assertIn('path.style.markerEnd="url(#"+graphArrowMarkerId(e.kind,selectedEdge===e.id)+")"', document)
+        self.assertIn('appendGraphArrowMarker(defs,"graph-arrow-selected","#FFFFFF")', document)
+        self.assertNotIn("function syncGraphArrowMarkerScale()", document)
+        self.assertNotIn('markerUnits:"userSpaceOnUse"', document)
+        self.assertIn("function inspectorPlainDescription(selected,functions,state)", document)
+        self.assertIn("Stored values this function touches", document)
+        self.assertIn("Follow this code in Flow Explorer", document)
+        self.assertIn("Functions in this contract", document)
+        self.assertIn("Functions that read or change this value", document)
+        self.assertIn("workspace-nav", document)
+        self.assertIn("version:5", document)
+        self.assertIn("if(saved.version<4)", document)
+        self.assertIn("function renderInspectorGroup(parent,title,description,count,open)", document)
         self.assertIn('id="bookmark-explorer"', document)
         self.assertIn('id="scope-inline-libraries"', document)
         self.assertIn('id="scope-excluded-paths"', document)
@@ -206,9 +261,730 @@ class ProtocolExplorerTests(unittest.TestCase):
         self.assertIn("function loadWorkspaceState()", document)
         self.assertIn("manual_positions", document)
         self.assertIn("Mark investigated", document)
+        self.assertIn('class="activity-rail"', document)
+        self.assertIn('data-rail="source"', document)
+        self.assertIn('data-rail="explorer"', document)
+        self.assertIn('class="workspace-footer"', document)
+        self.assertIn('<div class="modal-shade" id="import-modal">', document)
+        self.assertIn('id="footer-visible-nodes"', document)
+        self.assertIn("grid-template-columns:58px var(--left-size) minmax(360px,1fr) var(--right-size)", document)
+        self.assertIn("function activateRail(action)", document)
+        self.assertIn("function renderWorkspaceFooter()", document)
+        self.assertIn('data-panel-toggle="explorer"', document)
+        self.assertIn('data-panel-toggle="inspector"', document)
+        self.assertIn('id="toggle-focus-mode"', document)
+        self.assertIn('id="toggle-inspector"', document)
+        self.assertIn("function togglePanel(which)", document)
+        self.assertIn("function toggleFocusMode(force)", document)
+        self.assertIn("explorer_collapsed", document)
+        self.assertIn("inspector_collapsed", document)
+        self.assertIn("focus_mode", document)
+        self.assertIn('data:image/svg+xml;base64,', document)
+        self.assertNotIn('"11923":', document)
+        self.assertNotIn("__FIGMA_GRAPH_ASSETS__", document)
+        self.assertNotIn('id="graph-halos"', document)
+        self.assertNotIn("function renderClusterHalos()", document)
+        self.assertIn("nodeAssetPair(n)", document)
+        self.assertIn("function layoutProjection(projection,rootId)", document)
+        self.assertIn("SOURCE INVENTORY", document)
+        self.assertIn('data-inventory="entrypoints"', document)
+        self.assertIn('data-inventory="functions"', document)
+        self.assertIn('data-inventory="storage"', document)
+        self.assertIn('data-inventory="assets"', document)
+        self.assertIn("functionInventoryProjection(contractId)", document)
+        self.assertIn("keep_isolated_node_ids", document)
+        self.assertIn('data-right-tab="details"', document)
+        self.assertIn('data-right-tab="pathway"', document)
+        self.assertIn('data-right-tab="source"', document)
+        self.assertIn('id="right-pane-details"', document)
+        self.assertIn('id="right-pane-pathway"', document)
+        self.assertIn('id="right-pane-source"', document)
+        self.assertIn("function setRightTab(tab)", document)
+        self.assertIn("right_tab:rightTab", document)
+        self.assertIn('id="graph-legend"', document)
+        self.assertIn("NODES</h4>", document)
+        self.assertIn("CONNECTIONS</h4>", document)
+        self.assertIn('id="graph-key-toggle"', document)
+        self.assertIn('id="graph-key-close"', document)
+        self.assertIn('id="graph-legend" role="region"', document)
+        self.assertIn('aria-expanded="false" aria-controls="graph-legend"', document)
+        self.assertLess(document.index('</div>\n      <div class="graph-legend" id="graph-legend"'), document.index('<section class="protocol-intelligence-panel"'))
+        self.assertNotIn('class="graph-legend" id="graph-legend"', document[document.index('<div class="graph-stage"'):document.index('</div>\n      <div class="graph-legend"')])
+        self.assertIn("Contract / interface / library", document)
+        self.assertIn("Reads / writes storage", document)
+        self.assertIn("Seen in runtime trace", document)
+        self.assertIn(".graph-key-line:after", document)
+        self.assertIn('NODE_FAMILY_COLORS={contract:"#009E73",function:"#0072B2",code:"#B899FC",state:"#CC79A7",asset:"#E69F00",external:"#F56E6E"}', document)
+        self.assertIn(".node-key-mark.contract,.node-key-mark.function,.node-key-mark.code,.node-key-mark.state,.node-key-mark.asset,.node-key-mark.external{", document)
+        self.assertIn(".node-key-mark.asset{border-radius:0!important;transform:rotate(45deg) scale(.84)!important}", document)
+        self.assertIn("#graph-legend.graph-legend[hidden]{display:none!important}", document)
+        self.assertIn("function setGraphKeyOpen(open)", document)
+        self.assertIn('class:"edge-hit-area"', document)
+        self.assertIn('"vector-effect":"non-scaling-stroke"', document)
+        self.assertIn("function relationshipFamily(kind)", document)
+        self.assertIn("function relationshipColor(kind)", document)
+        self.assertIn("const RELATIONSHIP_FAMILY_STYLES={", document)
+        self.assertIn("function relationshipVisual(kind)", document)
+        self.assertIn("function syncGraphLegendPalette()", document)
+        self.assertIn('data-node-family="contract"', document)
+        self.assertIn('data-relationship-family="structure"', document)
+        self.assertIn('class="legend-line structure" data-relationship-family="structure"', document)
+        self.assertIn(".path-legend [data-relationship-family]:after", document)
+        self.assertIn('line.setAttribute("stroke",relationshipColor(edge.kind))', document)
+        self.assertIn('path.style.stroke=relationshipColor(e.kind)', document)
+        self.assertIn('path.style.strokeDasharray=relationshipVisual(e.kind).dashArray', document)
+        self.assertIn('graph-key-open', document)
+        self.assertIn('@container graph-center (max-width:760px)', document)
+        self.assertIn('@container graph-center (max-width:440px)', document)
+        self.assertIn('@container graph-center (max-width:840px)', document)
+        self.assertIn('grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto auto minmax(0,1fr)!important', document)
+        self.assertIn('stroke:"#0E141B","stroke-width":"0.48"', document)
+        self.assertIn('graphArrowMarkerId(e.kind,selectedEdge===e.id)', document)
+        self.assertIn('appendGraphArrowMarker(defs,"graph-arrow-"+entry[0],relationshipColor(entry[1]))', document)
+        self.assertIn('path.style.markerEnd=', document)
+        self.assertIn('#graph .edge.path-selected{marker-end:url(#graph-arrow-selected)!important}', document)
+        self.assertNotIn('syncGraphArrowMarkerScale();', document)
+        self.assertNotIn('marker.setAttribute("markerWidth"', document)
+        self.assertIn('function observeGraphStageSize()', document)
+        self.assertIn('new ResizeObserver(function()', document)
+        self.assertIn('.edge.relation-dimmed{stroke-opacity:.20!important}', document)
+        self.assertIn('.edge.dimmed{stroke-opacity:.20}', document)
+        self.assertIn('.edge{fill:none;stroke:#607f9f;stroke-width:2;opacity:1;stroke-opacity:.76', document)
+        self.assertIn('path.setAttribute("d",d)', document)
+        self.assertNotIn("function edgeArrowPath(", document)
+        self.assertNotIn('class:"edge-arrow', document)
+        self.assertNotIn("edgeArrowElementsById", document)
+        self.assertIn(".graph-key-section.connections{padding-left:13px!important", document)
+        self.assertIn('REVERTS:relationshipDefinition("Revert condition"', document)
+        self.assertIn('class="graph-key-line error"', document)
+        self.assertIn("function relationshipDescription(kind)", document)
+        self.assertIn("function navigationSnapshot()", document)
+        self.assertIn("function syncNavigationHistory()", document)
+        self.assertIn("function pushNavigationHistory()", document)
+        self.assertIn("history.push(snapshot)", document)
+        self.assertNotIn("if(!selectedId&&!selectedEdge)return;", document)
+        self.assertIn("function goBack()", document)
+        self.assertIn("no visible path in this view", document)
+        self.assertIn("edgeHitElementsById", document)
+        self.assertNotIn("placeColumn(", document)
+        self.assertIn('group.setAttribute("role","button")', document)
+        self.assertIn('class:"node-hit-area"', document)
+        self.assertIn("Math.hypot(dx,dy)<5", document)
+        self.assertIn("if(!moved)openNode(n.id,true)", document)
+        self.assertIn("#graph .graph-node{cursor:pointer!important}", document)
+        self.assertIn("clear-path-selection", document)
+        self.assertIn("function zoomAt(clientX,clientY,factor)", document)
+        self.assertIn("document.documentElement.requestFullscreen()", document)
+        self.assertIn("body.graph-fullscreen .app", document)
+        self.assertIn('id="layout-mode"', document)
+        self.assertIn('value="force">Force layout</option>', document)
+        self.assertIn('value="radial">Radial</option>', document)
+        self.assertIn('value="hierarchical">Hierarchical</option>', document)
+        self.assertIn('value="circular">Circular</option>', document)
+        self.assertIn('value="grid">Grid</option>', document)
+        self.assertIn('function relationshipColor(kind)', document)
+        self.assertIn("function nodeBoundaryOffset(nodeId,dx,dy)", document)
+        self.assertIn("function edgeGeometry(edge,index)", document)
+        self.assertIn("function edgeCurvePath(geometry)", document)
+        self.assertIn("const halfWidth=size.w/2,top=-size.outer/2-4,bottom=size.h+4-size.outer/2", document)
+        self.assertIn("nodeBoundaryOffset(edge.source,startTangent.x,startTangent.y)", document)
+        self.assertIn("nodeBoundaryOffset(edge.target,-endTangent.x,-endTangent.y)", document)
+        self.assertIn("const handleLength=bend", document)
+        self.assertIn("control1:{x:start.x+startTangent.x/startLength*handleLength", document)
+        self.assertIn("control2:{x:end.x-endTangent.x/endLength*handleLength", document)
+        self.assertIn("function ensureGraphArrowMarkers()", document)
+        self.assertIn("function appendGraphArrowMarker(defs,id,color)", document)
+        self.assertIn('const graphArrowFamilies={call:"CALLS",state:"READS",interface:"EXTERNAL_CALL",static:"INHERITS",asset:"ASSET_FLOW",runtime:"RUNTIME_CALL_OBSERVED",structure:"CONTAINS",error:"REVERTS",unknown:"UNKNOWN"};', document)
+        self.assertIn('markerUnits:"strokeWidth"', document)
+        self.assertIn('markerWidth:"10"', document)
+        self.assertIn('markerHeight:"8"', document)
+        self.assertIn('orient:"auto"', document)
+        self.assertIn('path.style.markerEnd="url(#"+graphArrowMarkerId(e.kind,selectedEdge===e.id)+")"', document)
+        self.assertIn('appendGraphArrowMarker(defs,"graph-arrow-selected","#FFFFFF")', document)
+        self.assertNotIn("function syncGraphArrowMarkerScale()", document)
+        self.assertNotIn('markerUnits:"userSpaceOnUse"', document)
+        self.assertIn('layoutMode==="hierarchical"', document)
+        self.assertIn('layoutMode==="circular"', document)
+        self.assertIn('layoutMode==="grid"', document)
+        self.assertIn('data-inventory', document)
+        self.assertIn('function syncPanelControls()', document)
+        self.assertIn("Select a link to highlight it on the map", document)
+        self.assertIn('el("circle",{cx:size.w/2,cy:22,r:20,class:"node-body"})', document)
+        self.assertIn("const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy)||1,radius=21", document)
         self.assertNotIn("__GRAPH_DATA__", document)
         self.assertNotIn("__SERVER_MODE__", document)
         self.assertNotIn('<script src="https://', document)
+
+    def test_clipped_graph_edges_keep_forward_marker_tangents_after_repositioning(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable for the SVG geometry regression test")
+
+        document = render_explorer_document(self.model)
+        start = document.index("function nodeBoundaryOffset")
+        end = document.index("const graphArrowFamilies", start)
+        geometry_functions = document[start:end]
+        script = r"""
+const nodeRecords = new Map([
+  ["source", {id:"source", w:220, h:94, outer:56}],
+  ["target", {id:"target", w:200, h:78, outer:40}]
+]);
+const positions = new Map();
+function node(id) { return nodeRecords.get(id); }
+function dimensions(item) { return {w:item.w, h:item.h, outer:item.outer}; }
+""" + geometry_functions + r"""
+const cases = [
+  [{x:0,y:0}, {x:230,y:0}, 0],
+  [{x:0,y:0}, {x:0,y:230}, 1],
+  [{x:0,y:0}, {x:210,y:40}, 2],
+  [{x:330,y:120}, {x:500,y:370}, 3],
+  [{x:500,y:420}, {x:300,y:100}, 4],
+  [{x:0,y:0}, {x:720,y:190}, 5]
+];
+for (const [a,b,index] of cases) {
+  positions.set("source", a);
+  positions.set("target", b);
+  const geometry = edgeGeometry({source:"source", target:"target"}, index);
+  const forward = {x:b.x-a.x, y:b.y-a.y};
+  const startTangent = {
+    x:geometry.control1.x-geometry.start.x,
+    y:geometry.control1.y-geometry.start.y
+  };
+  const endTangent = {
+    x:geometry.end.x-geometry.control2.x,
+    y:geometry.end.y-geometry.control2.y
+  };
+  const startDot = startTangent.x*forward.x + startTangent.y*forward.y;
+  const endDot = endTangent.x*forward.x + endTangent.y*forward.y;
+  const values = [geometry.start.x, geometry.start.y, geometry.end.x,
+    geometry.end.y, geometry.control1.x, geometry.control1.y,
+    geometry.control2.x, geometry.control2.y];
+  if (!values.every(Number.isFinite) || startDot <= 0 || endDot <= 0) {
+    throw new Error("Invalid/reversed curve tangent for case " + index +
+      ": startDot=" + startDot + ", endDot=" + endDot);
+  }
+}
+console.log("PASS: six short, vertical, diagonal and long repositioned edges keep forward endpoint tangents");
+"""
+        completed = subprocess.run(
+            [node, "-e", script], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("six", completed.stdout)
+
+    def test_folder_projection_is_contract_level_and_preserves_all_underlying_edges(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable for the projection regression test")
+        document = render_explorer_document(self.model)
+        helper_start = document.index("function relationshipEntityLabel(item){")
+        start = document.index("function folderProjection(folder){", helper_start)
+        end = document.index("function selectedContractProjection(contractId){", start)
+        projection = document[helper_start:end]
+        script = r"""
+const MODEL = {
+  groups: [{id:"group:src", folder:"src", declarations:["A","B","Solo"]}],
+  nodes: [
+    {id:"A", type:"declaration", label:"Vault", declaration_kind:"contract", folder:"src"},
+    {id:"B", type:"declaration", label:"Strategy", declaration_kind:"contract", folder:"src"},
+    {id:"Solo", type:"declaration", label:"Isolated", declaration_kind:"contract", folder:"src"},
+    {id:"a.deposit", type:"function", label:"deposit()", contract_id:"A", entrypoint:true, visibility:"external"},
+    {id:"a.withdraw", type:"function", label:"withdraw()", contract_id:"A"},
+    {id:"b.execute", type:"function", label:"execute()", contract_id:"B"},
+    {id:"b.state", type:"state", label:"shares", contract_id:"B"},
+    {id:"ext.oracle", type:"external", label:"PriceOracle", resolution:"UNRESOLVED"},
+    {id:"branch.condition", type:"external", label:"synthetic branch condition", resolution:"DIRECT"}
+  ],
+  edges: [
+    {id:"edge-1", source:"a.deposit", target:"b.execute", kind:"CALLS", evidence:"COMPILER_AST", resolution:"DIRECT", file:"src/Vault.sol", line:10},
+    {id:"edge-2", source:"a.withdraw", target:"b.execute", kind:"CALLS", evidence:"COMPILER_AST", resolution:"DIRECT", file:"src/Vault.sol", line:20},
+    {id:"edge-3", source:"a.deposit", target:"b.execute", kind:"CALLS", evidence:"COMPILER_AST", resolution:"AMBIGUOUS", file:"src/Vault.sol", line:30},
+    {id:"edge-4", source:"a.deposit", target:"ext.oracle", kind:"EXTERNAL_CALL", evidence:"STATIC_SOURCE", resolution:"UNRESOLVED", file:"src/Vault.sol", line:40},
+    {id:"edge-5", source:"b.execute", target:"b.state", kind:"READS", evidence:"COMPILER_AST", resolution:"DIRECT", file:"src/Strategy.sol", line:50},
+    {id:"edge-6", source:"a.deposit", target:"ext.oracle", kind:"ASSET_FLOW", evidence:"STATIC_SOURCE", resolution:"DIRECT", direction:"IN", asset:"USDC", file:"src/Vault.sol", line:60},
+    {id:"edge-7", source:"a.withdraw", target:"ext.oracle", kind:"ASSET_FLOW", evidence:"STATIC_SOURCE", resolution:"DIRECT", direction:"OUT", asset:"USDC", file:"src/Vault.sol", line:70},
+    {id:"edge-8", source:"a.deposit", target:"branch.condition", kind:"BRANCH_CONDITION", evidence:"LEXICAL_SOURCE", resolution:"DIRECT", file:"src/Vault.sol", line:80}
+  ],
+  review_leads: []
+};
+const byId = new Map(MODEL.nodes.map(item => [item.id, item]));
+function node(id) { return byId.get(id); }
+function visibleNode(item) { return !!item; }
+function visibleEdge() { return true; }
+function isEntryPoint(item) { return item.entrypoint === true || item.visibility === "external" || item.visibility === "public"; }
+function relationshipShortLabel(kind) { return kind; }
+""" + projection + r"""
+const result = folderProjection("src");
+const names = result.nodes.map(item => item.id).sort();
+const expectedNodes = ["A", "B", "Solo", "ext.oracle"].sort();
+if (JSON.stringify(names) !== JSON.stringify(expectedNodes)) {
+  throw new Error("Unexpected architecture nodes: " + JSON.stringify(names));
+}
+if (result.nodes.some(item => ["function", "state"].includes(item.type))) {
+  throw new Error("Folder overview leaked function or storage declarations");
+}
+const groupedCalls = result.edges.find(edge => edge.kind === "CALLS" && edge.resolution === "DIRECT");
+if (!groupedCalls || groupedCalls.count !== 2 ||
+    JSON.stringify(groupedCalls.edge_ids.slice().sort()) !== JSON.stringify(["edge-1","edge-2"])) {
+  throw new Error("CALLS aggregate count or exact edge IDs were not preserved");
+}
+if (!result.edges.some(edge => edge.kind === "CALLS" && edge.resolution === "AMBIGUOUS" && edge.count === 1)) {
+  throw new Error("Different resolution states were incorrectly merged");
+}
+if (!result.edges.some(edge => edge.kind === "EXTERNAL_CALL" && edge.evidence === "STATIC_SOURCE" && edge.resolution === "UNRESOLVED")) {
+  throw new Error("External unresolved relationship was not preserved");
+}
+if (result.edges.filter(edge => edge.kind === "ASSET_FLOW").length !== 2) {
+  throw new Error("Opposite asset movement directions were incorrectly merged");
+}
+if (result.edges.some(edge => edge.kind === "BRANCH_CONDITION") ||
+    result.nodes.some(item => item.id === "branch.condition")) {
+  throw new Error("Function-level branch condition leaked into the contract architecture view");
+}
+if (!result.keep_isolated_node_ids.includes("Solo")) {
+  throw new Error("Isolated contracts are not retained for discovery");
+}
+const ids = result.edges.flatMap(edge => edge.edge_ids).sort();
+if (JSON.stringify(ids) !== JSON.stringify(["edge-1","edge-2","edge-3","edge-4","edge-6","edge-7"].sort())) {
+  throw new Error("Underlying edge IDs were lost: " + JSON.stringify(ids));
+}
+console.log("PASS: contract-level folder projection preserves edge IDs, evidence, resolution, asset direction and isolated contracts");
+"""
+        completed = subprocess.run(
+            [node, "-e", script], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("contract-level folder projection", completed.stdout)
+
+    def test_relationship_catalogue_covers_emitted_and_required_relationship_kinds(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable for relationship semantics regression test")
+        document = render_explorer_document(self.model)
+        start = document.index("function relationshipDefinition(")
+        end = document.index("const NODE_FAMILY_COLORS=", start)
+        catalogue = document[start:end]
+        explain_start = document.index("function relationshipBeginnerExplanation(edge){")
+        explain_end = document.index("function relationshipTooltipScreenAnchor(edge){", explain_start)
+        explanation = document[explain_start:explain_end]
+        asset_start = document.index("const ASSET_OPERATION_DEFINITIONS={")
+        asset_end = document.index("function relationshipBeginnerExplanation(edge){", asset_start)
+        asset_semantics = document[asset_start:asset_end]
+        kinds = sorted({edge["kind"] for edge in self.model["edges"]} | {
+            "CALLS","LIBRARY_CALL","USES_LIBRARY","EXTERNAL_CALL","INTERFACE_CALL",
+            "ASSERTED_BINDING","APPLIES_MODIFIER","VIRTUAL_DISPATCH_CANDIDATE","OVERRIDES",
+            "READS","READS_CONSTANT","READS_IMMUTABLE","TRANSIENT_READS","WRITES",
+            "MUTATES","DELETES","TRANSIENT_WRITES","TRANSIENT_DELETES","INITIALIZES",
+            "ALIASES_STORAGE","UNRESOLVED_STORAGE","UNRESOLVED_MUTATION","ASSET_FLOW",
+            "INHERITS","USES_TYPE","EMITS","REVERTS","IMPORTS","CONTAINS","DECLARES",
+            "RUNTIME_CALL_OBSERVED","BRANCH_CONDITION","UNRESOLVED_CALL"
+        })
+        script = catalogue + asset_semantics + explanation + r"""
+function node(id){return id==="USDC"?{label:"USDC"}:null;}
+const kinds = """ + json.dumps(kinds) + r""";
+for (const kind of kinds) {
+  const definition = RELATIONSHIP_DEFINITIONS[kind];
+  if (!definition || !definition.family || !definition.label || !definition.meaning ||
+      !definition.sourceRole || !definition.targetRole || !definition.why || !definition.limitation) {
+    throw new Error("Missing relationship semantics for " + kind);
+  }
+  const explanation = relationshipBeginnerExplanation({
+    kind, evidence:"STATIC_SOURCE", resolution:"DIRECT",
+    source:"source", target:"target"
+  });
+  if (!explanation.meaning || !explanation.sourceRole || !explanation.targetRole) {
+    throw new Error("Incomplete beginner explanation for " + kind);
+  }
+}
+const asset = relationshipBeginnerExplanation({
+  kind:"ASSET_FLOW", evidence:"YUL_CALL_DECODE", resolution:"INFERRED",
+  source:"approve()", target:"USDC", direction:"allowance",
+  status:"APPROVAL_ATTEMPT", operation_kind:"TOKEN_APPROVAL",
+  spender:"router", amount:"amount", native_value:"0"
+});
+if (!asset.meaning.includes("spend amount USDC") ||
+    !asset.meaning.includes("It does not send tokens")) {
+  throw new Error("Approval was not explained as allowance permission");
+}
+const unknown = relationshipBeginnerExplanation({
+  kind:"FUTURE_UNKNOWN_KIND", evidence:"STATIC_SOURCE", resolution:"UNRESOLVED"
+});
+if (!unknown.meaning.includes("cannot explain it yet")) {
+  throw new Error("Unknown relationship kind was described as a known generic edge");
+}
+console.log("PASS: " + kinds.length + " relationship kinds have explicit direction, evidence and limitations");
+"""
+        completed = subprocess.run(
+            [node, "-e", script], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("relationship kinds have explicit", completed.stdout)
+
+    def test_shared_relationship_tooltip_supports_large_graphs_keyboard_and_drag_updates(self):
+        document = render_explorer_document(self.model)
+        self.assertIn('id="relationship-tooltip"', document)
+        self.assertIn('role="tooltip" aria-live="polite"', document)
+        self.assertIn('hitPath.addEventListener("pointerenter",revealEdgeLabel)', document)
+        self.assertIn('hitPath.addEventListener("focus",function(){revealEdgeLabel(null)})', document)
+        self.assertIn('hitPath.addEventListener("blur",hideEdgeLabel)', document)
+        self.assertIn("showSharedRelationshipTooltip(e,event&&event.clientX,event&&event.clientY,false)", document)
+        self.assertIn("pinnedRelationshipTooltipId=edge.id", document)
+        self.assertIn("function refreshSharedRelationshipTooltip()", document)
+        self.assertIn("refreshSharedRelationshipTooltip();", document)
+        position_start = document.index("function renderPositionsOnly(changedNodeId){")
+        position_end = document.index("let minimapBounds=null;", position_start)
+        position_update = document[position_start:position_end]
+        self.assertIn("bezierMidpoint(geometry)", position_update)
+        self.assertIn('label.setAttribute("x",midpoint.x)', position_update)
+        self.assertIn("refreshSharedRelationshipTooltip()", position_update)
+        self.assertIn("showSharedRelationshipTooltip(selectedRelationship,null,null,true)", document)
+
+    def test_pathway_hover_text_is_plain_and_shows_asset_from_to(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable for pathway hover wording regression test")
+        document = render_explorer_document(self.model)
+        helper_start = document.index("function relationshipEntityLabel(item){")
+        helper_end = document.index("function folderProjection(folder){", helper_start)
+        helpers = document[helper_start:helper_end]
+        asset_start = document.index("const ASSET_OPERATION_DEFINITIONS={")
+        asset_end = document.index("function relationshipBeginnerExplanation(edge){", asset_start)
+        asset_semantics = document[asset_start:asset_end]
+        helpers += asset_semantics
+        start = document.index("function relationshipHoverVerb(kind,edge){")
+        end = document.index("function showSharedRelationshipTooltip(edge,clientX,clientY,pinned){", start)
+        helpers += document[start:end]
+        script = helpers + r"""
+const nodes = {
+  vault:{id:"vault",label:"Vault"},
+  withdraw:{id:"withdraw",label:"withdraw()",contract_id:"vault"},
+  total:{id:"total",label:"totalSupply"},
+  usdc:{id:"usdc",label:"USDC"}
+};
+function node(id){return nodes[id]||null;}
+const contains=relationshipHoverRoute({kind:"CONTAINS",source:"vault",target:"withdraw"});
+if(contains!=="Vault contains withdraw()")throw new Error(contains);
+const reads=relationshipHoverRoute({kind:"READS",source:"withdraw",target:"total"});
+if(reads!=="withdraw() reads totalSupply")throw new Error(reads);
+const outgoing=relationshipHoverRoute({kind:"ASSET_FLOW",source:"withdraw",target:"usdc",direction:"OUT",status:"TRANSFER_ATTEMPT",sender:"address(this)",recipient:"recipient",amount:"amount"});
+if(outgoing!=="withdraw() transfers USDC from Vault to recipient · amount")throw new Error(outgoing);
+const incoming=relationshipHoverRoute({kind:"ASSET_FLOW",source:"withdraw",target:"usdc",direction:"IN",status:"TRANSFER_ATTEMPT",sender:"from",recipient:"address(this)"});
+if(incoming!=="withdraw() receives USDC from from")throw new Error(incoming);
+const unresolved=relationshipHoverRoute({kind:"ASSET_FLOW",source:"withdraw",target:"usdc",direction:"UNRESOLVED",status:"TRANSFER_ATTEMPT",operation_kind:"TOKEN_TRANSFER",sender:"alice",recipient:"bob",amount:"amount"});
+if(unresolved!=="withdraw() transfers USDC from alice to bob · amount")throw new Error(unresolved);
+console.log("PASS: pathway hover says what contains what and shows asset source, destination and amount");
+"""
+        completed = subprocess.run(
+            [node, "-e", script], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("shows asset source, destination and amount", completed.stdout)
+        tooltip_start = document.index("function showSharedRelationshipTooltip(edge,clientX,clientY,pinned){")
+        tooltip_end = document.index("function hideSharedRelationshipTooltip(edgeId){", tooltip_start)
+        tooltip = document[tooltip_start:tooltip_end]
+        self.assertNotIn("tooltip-meta", tooltip)
+        self.assertNotIn("relationshipEvidenceMeaning", tooltip)
+        self.assertNotIn("relationshipResolutionMeaning", tooltip)
+
+    def test_focused_function_projection_never_adds_directory_nodes_to_pathways(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable for focused projection regression test")
+        document = render_explorer_document(self.model)
+        start = document.index("function functionProjection(contractId,focusFunction,focusedOnly){")
+        end = document.index("function functionInventoryProjection(contractId){", start)
+        projection = document[start:end]
+        script = r"""
+const items = [
+  {id:"vault",type:"declaration",label:"Vault",folder:"src",declaration_kind:"contract"},
+  {id:"router",type:"declaration",label:"Router",folder:"src/interfaces",declaration_kind:"contract"},
+  {id:"entry",type:"function",label:"Vault.deposit()",contract_id:"vault",visibility:"external"},
+  {id:"helper",type:"function",label:"Router.execute()",contract_id:"router",visibility:"internal"},
+  {id:"group:src",type:"group",label:"src",folder:"src"},
+  {id:"group:src/interfaces",type:"group",label:"src/interfaces",folder:"src/interfaces"}
+];
+const byId=new Map(items.map(item=>[item.id,item]));
+function node(id){return byId.get(id)||null;}
+function visibleNode(item){return !!item;}
+function visibleEdge(){return true;}
+function isEntryPoint(item){return item.visibility==="external";}
+const scopePreferences={inline_libraries:true};
+const MODEL={nodes:items,edges:[
+  {id:"call",source:"entry",target:"helper",kind:"CALLS"},
+  {id:"own-entry",source:"vault",target:"entry",kind:"CONTAINS"},
+  {id:"own-helper",source:"router",target:"helper",kind:"CONTAINS"}
+]};
+function overviewProjection(){return {nodes:[node("vault"),node("router")],edges:[
+  {id:"overview-call",source:"vault",target:"router",kind:"CALLS"}
+]};}
+""" + projection + r"""
+for(const focusedOnly of [true,false]){
+  const result=functionProjection("vault","entry",focusedOnly);
+  if(result.nodes.some(item=>item.type==="group"||String(item.label).includes("/")))
+    throw new Error("Focused pathway contains a directory node: "+JSON.stringify(result.nodes.filter(item=>item.type==="group"||String(item.label).includes("/"))));
+  if(result.edges.some(edge=>String(edge.source).startsWith("group:")||String(edge.target).startsWith("group:")))
+    throw new Error("Focused pathway connects through a source folder");
+  if(!result.nodes.some(item=>item.id==="entry")||!result.nodes.some(item=>item.id==="helper"))
+    throw new Error("Removing directory nodes also removed real function relationships");
+}
+console.log("PASS: focused and wider function projections keep contract/function links without directory nodes");
+"""
+        completed = subprocess.run([node, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("without directory nodes", completed.stdout)
+        self.assertNotIn('const groupId="group:"+owner.folder', document)
+        self.assertNotIn("Focused contract belongs to this source folder group.", document)
+        self.assertNotIn("Project folder ownership.", document)
+
+    def test_overview_aggregate_hover_names_the_real_entities_not_the_folder_groups(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable for grouped relationship regression test")
+        document = render_explorer_document(self.model)
+        helper_start = document.index("function relationshipEntityLabel(item){")
+        helper_end = document.index("function folderProjection(folder){", helper_start)
+        helpers = document[helper_start:helper_end]
+        route_start = document.index("function relationshipHoverRoute(edge){")
+        route_end = document.index("function showSharedRelationshipTooltip(edge,clientX,clientY,pinned){", route_start)
+        route = document[route_start:route_end]
+        overview_start = document.index("function overviewProjection(){")
+        overview_end = document.index("function currentProjection(){", overview_start)
+        overview = document[overview_start:overview_end]
+        details_start = document.index("function showEdgeDetails(e,push){")
+        details_end = document.index("function ", details_start + 10)
+        details = document[details_start:details_end]
+        script = helpers + route + r"""
+const nodes = {
+  "f1":{id:"f1",type:"function",contract:"Vault",name:"deposit",label:"Vault.deposit(uint256)"},
+  "f2":{id:"f2",type:"function",contract:"Vault",name:"withdraw",label:"Vault.withdraw(uint256)"},
+  "f3":{id:"f3",type:"function",contract:"Vault",name:"claim",label:"Vault.claim()"},
+  "ev1":{id:"ev1",type:"event",contract:"IVaultEvents",name:"Deposited",label:"IVaultEvents.Deposited"},
+  "ev2":{id:"ev2",type:"event",contract:"IVaultEvents",name:"Withdrawn",label:"IVaultEvents.Withdrawn"},
+  "g1":{id:"group:src",type:"group",label:"src"},
+  "g2":{id:"group:src/interfaces",type:"group",label:"src/interfaces"}
+};
+function node(id){return nodes[id]||null;}
+const row={aggregate:true,kind:"EMITS",source:"group:src",target:"group:src/interfaces",count:3};
+recordAggregateEntity(row,"source",nodes.f1);
+recordAggregateEntity(row,"source",nodes.f2);
+recordAggregateEntity(row,"source",nodes.f3);
+recordAggregateEntity(row,"target",nodes.ev1);
+recordAggregateEntity(row,"target",nodes.ev2);
+finishAggregateEntities(row);
+const summary=relationshipHoverRoute(row);
+if(summary!=="3 functions emit 2 events")throw new Error("Misleading overview summary: "+summary);
+const one={aggregate:true,kind:"EMITS",source:"group:src",target:"group:src/interfaces",count:1};
+recordAggregateEntity(one,"source",nodes.f1);
+recordAggregateEntity(one,"target",nodes.ev1);
+finishAggregateEntities(one);
+const exact=relationshipHoverRoute(one);
+if(exact!=="Vault.deposit() emits Deposited")throw new Error("Single relationship lost its true participants: "+exact);
+console.log("PASS: grouped event edge names actual functions and events, not folder groups");
+"""
+        completed = subprocess.run([node, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn('recordAggregateEntity(row,"source",a)', overview)
+        self.assertIn('recordAggregateEntity(row,"target",b)', overview)
+        self.assertIn("source_name:relationshipEntityLabel(a)", overview)
+        self.assertIn("target_name:relationshipEntityLabel(b)", overview)
+        self.assertIn("if(e.aggregate!==true)", details)
+        self.assertIn("relationshipAggregateSummary(e)", details)
+        self.assertIn("relationshipHoverRoute(item)", document)
+
+    def test_overview_projection_uses_real_path_endpoints_not_directory_groups(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable for overview projection regression test")
+        document = render_explorer_document(self.model)
+        helper_start = document.index("function relationshipEntityLabel(item){")
+        helper_end = document.index("function folderProjection(folder){", helper_start)
+        helpers = document[helper_start:helper_end]
+        overview_start = document.index("function overviewProjection(){")
+        overview_end = document.index("function currentProjection(){", overview_start)
+        overview = document[overview_start:overview_end]
+        script = helpers + overview + r"""
+const nodes = {
+  vault:{id:"vault",type:"declaration",kind:"contract",name:"Vault",label:"Vault",contract:"Vault",contract_id:"vault",folder:"src"},
+  router:{id:"router",type:"declaration",kind:"contract",name:"Router",label:"Router",contract:"Router",contract_id:"router",folder:"src/interfaces"},
+  deposit:{id:"deposit",type:"function",name:"deposit",label:"Vault.deposit()",contract:"Vault",contract_id:"vault"},
+  execute:{id:"execute",type:"function",name:"execute",label:"Router.execute()",contract:"Router",contract_id:"router"},
+  deposited:{id:"deposited",type:"event",name:"Deposited",label:"Deposited",contract:"IVaultEvents",contract_id:"events"},
+  events:{id:"events",type:"declaration",kind:"contract",name:"IVaultEvents",label:"IVaultEvents",contract:"IVaultEvents",contract_id:"events",folder:"src/interfaces"},
+  fileA:{id:"fileA",type:"file",name:"Vault.sol",label:"Vault.sol",qualified_name:"src/Vault.sol",file:"src/Vault.sol"},
+  fileB:{id:"fileB",type:"file",name:"IVaultEvents.sol",label:"IVaultEvents.sol",qualified_name:"src/interfaces/IVaultEvents.sol",file:"src/interfaces/IVaultEvents.sol"}
+};
+const byId = new Map(Object.values(nodes).map(item=>[item.id,item]));
+function node(id){return byId.get(id)||null;}
+function visibleNode(item){return !!item;}
+function visibleEdge(){return true;}
+function relationshipShortLabel(kind){return kind;}
+const MODEL={edges:[
+  {id:"emit-1",source:"deposit",target:"deposited",kind:"EMITS",evidence:"LEXICAL_SOURCE",resolution:"DIRECT",file:"src/Vault.sol",line:10},
+  {id:"call-1",source:"deposit",target:"execute",kind:"CALLS",evidence:"LEXICAL_SOURCE",resolution:"DIRECT",file:"src/Vault.sol",line:11},
+  {id:"import-1",source:"fileA",target:"fileB",kind:"IMPORTS",evidence:"PROJECT_IMPORT_RESOLVER",resolution:"DIRECT",file:"src/Vault.sol",line:2}
+]};
+const result=overviewProjection();
+const has=(kind,source,target)=>result.edges.some(e=>e.kind===kind&&e.source===source&&e.target===target);
+if(!has("EMITS","deposit","deposited"))throw new Error("EMITS path lost its actual function/event endpoints");
+if(!has("CALLS","vault","router"))throw new Error("Inter-contract call should connect contracts, not folders");
+if(!has("IMPORTS","fileA","fileB"))throw new Error("IMPORTS path lost its actual file endpoints");
+if(result.edges.some(e=>String(e.source).startsWith("group:")||String(e.target).startsWith("group:")))throw new Error("Directory group leaked into overview pathway endpoints");
+if(result.nodes.some(n=>["src","src/interfaces"].includes(n.label)))throw new Error("Directory name rendered as a graph node");
+console.log("PASS: overview paths use function/event entities, contract dependencies and file imports; no directory endpoints");
+"""
+        completed = subprocess.run([node, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("PASS: overview paths use function/event entities", completed.stdout)
+        file_nodes = [item for item in self.model["nodes"] if item["type"] == "file"]
+        self.assertTrue(file_nodes, "The test model should include source-file nodes")
+        self.assertTrue(all("/" not in item["label"] for item in file_nodes), "File node labels must not expose directory paths")
+        overview_edges = self.model.get("overview_edges") or []
+        self.assertTrue(overview_edges, "The test project should produce overview connections")
+        self.assertFalse(
+            any(str(edge.get("source", "")).startswith("group:") or str(edge.get("target", "")).startswith("group:") for edge in overview_edges),
+            "Backend overview connections must not use directory groups as endpoints",
+        )
+        model_ids = {item["id"] for item in self.model["nodes"]}
+        self.assertTrue(all(edge["source"] in model_ids and edge["target"] in model_ids for edge in overview_edges))
+
+    def test_token_approval_hover_describes_allowance_not_token_movement(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable for token approval hover regression test")
+        document = render_explorer_document(self.model)
+        helper_start = document.index("function relationshipEntityLabel(item){")
+        helper_end = document.index("function folderProjection(folder){", helper_start)
+        helpers = document[helper_start:helper_end]
+        asset_start = document.index("const ASSET_OPERATION_DEFINITIONS={")
+        asset_end = document.index("function relationshipBeginnerExplanation(edge){", asset_start)
+        asset_semantics = document[asset_start:asset_end]
+        helpers += asset_semantics
+        route_start = document.index("function relationshipHoverVerb(kind,edge){")
+        route_end = document.index("function showSharedRelationshipTooltip(edge,clientX,clientY,pinned){", route_start)
+        route = document[route_start:route_end]
+        script = helpers + route + r"""
+const nodes={
+  fn:{id:"fn",type:"function",contract:"SafeERC20",name:"_safeApprove",label:"SafeERC20._safeApprove(IERC20,address,uint256)"},
+  token:{id:"token",type:"asset",label:"USDC"}
+};
+function node(id){return nodes[id]||null;}
+const edge={kind:"ASSET_FLOW",source:"fn",target:"token",status:"APPROVAL_ATTEMPT",
+  operation_kind:"TOKEN_APPROVAL",direction:"allowance",spender:"router",amount:"100",method:"approve"};
+const text=relationshipHoverRoute(edge);
+if(text!=="SafeERC20._safeApprove() allows router to spend 100 USDC")throw new Error(text);
+if(relationshipHoverVerb(edge.kind,edge)!=="Token approval")throw new Error("Approval is not labelled as approval");
+console.log("PASS: approval relationship describes allowance, not asset transfer");
+"""
+        completed = subprocess.run([node, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("approval relationship describes allowance", completed.stdout)
+
+    def test_initial_and_dragged_relationship_labels_share_the_cubic_midpoint(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable for the Bezier midpoint regression test")
+        document = render_explorer_document(self.model)
+        start = document.index("function bezierMidpoint(geometry){")
+        end = document.index("function edgeCurvePath(geometry){", start)
+        midpoint_function = document[start:end]
+        render_start = document.index("function renderGraph(){")
+        render_end = document.index("function renderPositionsOnly(changedNodeId){", render_start)
+        graph_render = document[render_start:render_end]
+        position_start = document.index("function renderPositionsOnly(changedNodeId){")
+        position_end = document.index("let minimapBounds=null;", position_start)
+        position_render = document[position_start:position_end]
+        self.assertIn("bezierMidpoint(geometry)", graph_render)
+        self.assertIn("bezierMidpoint(geometry)", position_render)
+        script = midpoint_function + r"""
+const g = {
+  start:{x:10,y:20}, control1:{x:30,y:70},
+  control2:{x:90,y:40}, end:{x:110,y:100}
+};
+const mid = bezierMidpoint(g);
+const expected = {x:10*.125+30*.375+90*.375+110*.125,
+                  y:20*.125+70*.375+40*.375+100*.125};
+if (Math.abs(mid.x-expected.x)>1e-9 || Math.abs(mid.y-expected.y)>1e-9) {
+  throw new Error("Incorrect cubic Bezier midpoint: " + JSON.stringify(mid));
+}
+console.log("PASS: cubic label midpoint is consistent");
+"""
+        completed = subprocess.run(
+            [node, "-e", script], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_node_categories_have_color_and_shape_distinction(self):
+        document = render_explorer_document(self.model)
+        self.assertIn(".node-swatch.function{border-color:#0072B2!important", document)
+        self.assertIn("transform:rotate(45deg)!important", document)
+        self.assertIn(".graph-node.asset path.node-body", document)
+        self.assertIn('String(n.declaration_kind||n.type||"node").replaceAll("_"," ")', document)
+
+        function_outer = (LOWKEY / "protocol_graph_assets" / "70270.svg").read_text(encoding="utf-8")
+        asset_outer = (LOWKEY / "protocol_graph_assets" / "fe3b0.svg").read_text(encoding="utf-8")
+        function_core = (LOWKEY / "protocol_graph_assets" / "79ef6.svg").read_text(encoding="utf-8")
+        asset_core = (LOWKEY / "protocol_graph_assets" / "5e18f.svg").read_text(encoding="utf-8")
+        self.assertIn("#0072B2", function_outer + function_core)
+        self.assertIn("#E69F00", asset_outer + asset_core)
+        self.assertIn("<path", asset_outer + asset_core)
+        self.assertNotIn("<circle", asset_outer + asset_core)
+
+    def test_collapsed_inspector_and_workspace_footer_do_not_reserve_space(self):
+        document = render_explorer_document(self.model)
+        self.assertIn(".app.inspector-collapsed{--inspector-width:0px!important}", document)
+        self.assertIn(".app.inspector-collapsed .right{width:0!important", document)
+        self.assertIn(".app{grid-template-rows:minmax(0,1fr)!important}", document)
+        self.assertIn(".workspace-footer{display:none!important}", document)
+        self.assertIn(".app.explorer-collapsed{", document)
+        self.assertIn("--explorer-width:0px!important", document)
+        self.assertIn("grid-template-columns:58px minmax(0,1fr) var(--inspector-width)!important", document)
+        self.assertIn(".app.explorer-collapsed .center{grid-column:2!important", document)
+        self.assertIn(".app.inspector-collapsed .center{grid-column:3!important", document)
+        self.assertIn(".app.explorer-collapsed.inspector-collapsed{", document)
+        self.assertIn("grid-template-columns:58px minmax(0,1fr)!important", document)
+        self.assertIn(".app.explorer-collapsed .left{", document)
+        self.assertIn("display:none!important;width:0!important", document)
+        self.assertIn(".app.flow-workspace-active .left{display:none!important", document)
+        self.assertIn(".app.flow-workspace-active .activity-rail{grid-column:1!important", document)
+        self.assertIn(".app.flow-workspace-active .center{grid-column:2!important", document)
+        self.assertIn(".app.flow-workspace-active .right{", document)
+        self.assertIn("grid-column:3!important;grid-row:1!important", document)
+        self.assertIn("grid-template-columns:58px minmax(0,1fr) var(--flow-inspector-width,340px)!important", document)
+        self.assertIn("grid-template-columns:48px minmax(0,1fr) var(--flow-inspector-width,300px)!important", document)
+        self.assertNotIn("grid-template-columns:58px 0 minmax(0,1fr) var(--flow-inspector-width,340px)!important", document)
+        self.assertNotIn("grid-template-columns:48px 0 minmax(0,1fr) var(--flow-inspector-width,300px)!important", document)
+
+    def test_layered_layout_filters_and_scope_navigation_are_available(self):
+        document = render_explorer_document(self.model)
+        self.assertIn('value="layered">Layered · flow direction</option>', document)
+        self.assertIn('value="neural">Neural · connection depth</option>', document)
+        self.assertIn('if(layoutMode==="neural")', document)
+        self.assertIn('function relationshipBeginnerExplanation(edge)', document)
+        self.assertIn('WHY IT MATTERS', document)
+        self.assertIn('WHAT HAPPENS', document)
+        self.assertIn('HOW WE KNOW', document)
+        self.assertIn('let mode="graph",layoutMode="layered"', document)
+        self.assertIn('if(layoutMode==="layered")', document)
+        self.assertIn("outgoingNeighbors", document)
+        self.assertIn("incomingNeighbors", document)
+        self.assertIn('id="graph-filter-toggle"', document)
+        self.assertIn('id="graph-filter-popover"', document)
+        for key in ("functions", "modifiers", "storage-nodes", "assets-nodes", "types", "events", "errors", "external-nodes"):
+            self.assertIn('data-filter="' + key + '"', document)
+        self.assertIn('id="scope-breadcrumb"', document)
+        self.assertIn("function renderScopeBreadcrumb()", document)
+
+    def test_selected_relationship_keeps_details_visible_and_shows_neighboring_edges(self):
+        document = render_explorer_document(self.model)
+        self.assertIn('id="selected-path-context"', document)
+        self.assertIn("OTHER LINKS", document)
+        self.assertIn('setRightTab("details")', document)
+        self.assertIn('if(panelTitle)panelTitle.textContent="LINK DETAILS";', document)
+        self.assertIn('button', document)
+        self.assertIn('Open call site in source', document)
+        self.assertIn("function addRelationship(edge,parent)", document)
+        self.assertIn("renderEdges.filter(function(edge)", document)
+        self.assertIn("See how we know", document)
 
     def test_entrypoint_model_includes_receive_fallback_and_excludes_constructor(self):
         (self.root / "src" / "Entrypoints.sol").write_text(

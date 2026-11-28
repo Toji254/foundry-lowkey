@@ -49,9 +49,13 @@ copy_if_needed() {
 
 # Stage and compile the Python runtime first. Do not publish an install manifest
 # until every runtime module passes syntax validation.
-for file in bootstrap.py lk.py command_wrapper.py capability_registry.py forge_tools.py generator.py slither_tools.py audit_context.py shared_context.py fixture_context.py project_detection.py clone_tools.py walkthrough.py walkthrough_benchmarks.py walkthrough_finding_patterns.py break_playbook.py break_engine.py library_linker.py network_manager.py runtime_verification.py audit_engine.py benchmark.py system_model.py project_tools.py lab_target_scope.py source_index.py source_ast.py source_link.py source_graph.py source_explorer.py eth_flow.py question_engine.py workflow_engine.py analysis_adapters.py verification_adapters.py test_generation.py test_generation_analysis.py generation_plugins.py behavioral_validation.py verification_benchmark.py verification_cli.py signal_investigation.py import_helper.py solidity_cheatsheet.py solidity_cheat_topics.py solidity_cheat_data.py solidity_connect_data.py ai_harness.py test_repair.py provider_adapters.py agent_runtime.py evidence_ledger.py security_review.py error_context.py error_advisor.py test_planner.py experience_memory.py ai_workflow.py jev_engine.py attack_library.py attack_catalog.py attack_engine.py attack_research.py attack_synthesis.py protocol_graph.py multiwave_audit.py godmode.py arithmetic_review.py proof_evidence.py forge_state_diff.py trace_evidence.py trace_schema.py trace_parity.py storage_trace.py abi_support.py setup_reasoner.py foundry_ast_setup.py foundry_build.py hardhat_tools.py hardhat_deployment.py deployment_review.py workspace_tools.py source_risk.py finding_explainer.py block_tools.py proxy_engine.py opcode_intelligence.py token_economics.py; do
+for file in bootstrap.py lk.py command_wrapper.py capability_registry.py forge_tools.py generator.py slither_tools.py audit_context.py shared_context.py fixture_context.py project_detection.py clone_tools.py walkthrough.py walkthrough_benchmarks.py walkthrough_finding_patterns.py break_playbook.py break_engine.py library_linker.py network_manager.py runtime_verification.py audit_engine.py benchmark.py system_model.py project_tools.py lab_target_scope.py source_index.py source_ast.py source_link.py source_graph.py source_explorer.py protocol_intelligence.py eth_flow.py question_engine.py workflow_engine.py analysis_adapters.py verification_adapters.py composite_audit.py test_generation.py test_generation_analysis.py generation_plugins.py behavioral_validation.py verification_benchmark.py verification_cli.py signal_investigation.py import_helper.py solidity_cheatsheet.py solidity_cheat_topics.py solidity_cheat_data.py solidity_connect_data.py ai_harness.py test_repair.py provider_adapters.py agent_runtime.py evidence_ledger.py security_review.py error_context.py error_advisor.py test_planner.py experience_memory.py ai_workflow.py jev_engine.py attack_library.py attack_catalog.py attack_engine.py attack_research.py attack_synthesis.py protocol_graph.py multiwave_audit.py godmode.py arithmetic_review.py proof_evidence.py forge_state_diff.py trace_evidence.py trace_schema.py trace_parity.py storage_trace.py abi_support.py setup_reasoner.py foundry_ast_setup.py foundry_build.py hardhat_tools.py hardhat_deployment.py deployment_review.py workspace_tools.py source_risk.py finding_explainer.py block_tools.py proxy_engine.py evm_reachability.py operation_safety.py opcode_intelligence.py token_economics.py; do
   cp "$REPO_DIR/lowkey/$file" "$STAGE_DIR/$file"
 done
+
+# Keep the Figma-derived protocol graph SVGs beside the installed renderer.
+mkdir -p "$STAGE_DIR/protocol_graph_assets"
+cp "$REPO_DIR/lowkey/protocol_graph_assets/"*.svg "$STAGE_DIR/protocol_graph_assets/"
 
 # Keep non-Python runtime assets beside the installed Godmode module.
 mkdir -p "$STAGE_DIR/templates"
@@ -64,7 +68,7 @@ cp "$REPO_DIR/lowkey/archetypes/"*.json "$STAGE_DIR/archetypes/"
 
 cp "$REPO_DIR/bin/lk" "$STAGE_DIR/bin-lk"
 
-python3 -m py_compile   "$STAGE_DIR/bootstrap.py"   "$STAGE_DIR/lk.py" "$STAGE_DIR/command_wrapper.py" "$STAGE_DIR/capability_registry.py"   "$STAGE_DIR/forge_tools.py"   "$STAGE_DIR/generator.py"   "$STAGE_DIR/slither_tools.py"   "$STAGE_DIR/audit_context.py" "$STAGE_DIR/shared_context.py" "$STAGE_DIR/fixture_context.py"   "$STAGE_DIR/project_detection.py"   "$STAGE_DIR/clone_tools.py"   "$STAGE_DIR/break_playbook.py" "$STAGE_DIR/break_engine.py" "$STAGE_DIR/library_linker.py" "$STAGE_DIR/network_manager.py" "$STAGE_DIR/runtime_verification.py"   "$STAGE_DIR/audit_engine.py"   "$STAGE_DIR/benchmark.py"   "$STAGE_DIR/system_model.py"   "$STAGE_DIR/project_tools.py" "$STAGE_DIR/lab_target_scope.py" "$STAGE_DIR/source_index.py" "$STAGE_DIR/source_ast.py" "$STAGE_DIR/source_link.py" "$STAGE_DIR/source_graph.py" "$STAGE_DIR/source_explorer.py" "$STAGE_DIR/eth_flow.py" "$STAGE_DIR/question_engine.py" "$STAGE_DIR/workflow_engine.py"   "$STAGE_DIR/analysis_adapters.py"   "$STAGE_DIR/verification_adapters.py"   "$STAGE_DIR/test_generation.py" "$STAGE_DIR/test_generation_analysis.py"   "$STAGE_DIR/generation_plugins.py"   "$STAGE_DIR/behavioral_validation.py"   "$STAGE_DIR/verification_benchmark.py"   "$STAGE_DIR/verification_cli.py"   "$STAGE_DIR/signal_investigation.py"   "$STAGE_DIR/import_helper.py"   "$STAGE_DIR/solidity_cheatsheet.py"   "$STAGE_DIR/solidity_cheat_topics.py"   "$STAGE_DIR/solidity_cheat_data.py"   "$STAGE_DIR/solidity_connect_data.py" "$STAGE_DIR/ai_harness.py" "$STAGE_DIR/test_repair.py" "$STAGE_DIR/provider_adapters.py" "$STAGE_DIR/agent_runtime.py" "$STAGE_DIR/evidence_ledger.py" "$STAGE_DIR/security_review.py" "$STAGE_DIR/error_context.py" "$STAGE_DIR/error_advisor.py" "$STAGE_DIR/test_planner.py" "$STAGE_DIR/experience_memory.py" "$STAGE_DIR/ai_workflow.py" "$STAGE_DIR/jev_engine.py" "$STAGE_DIR/attack_library.py" "$STAGE_DIR/attack_catalog.py" "$STAGE_DIR/attack_engine.py" "$STAGE_DIR/attack_research.py" "$STAGE_DIR/attack_synthesis.py" "$STAGE_DIR/protocol_graph.py" "$STAGE_DIR/multiwave_audit.py" "$STAGE_DIR/godmode.py" "$STAGE_DIR/arithmetic_review.py" "$STAGE_DIR/proof_evidence.py" "$STAGE_DIR/forge_state_diff.py" "$STAGE_DIR/trace_evidence.py" "$STAGE_DIR/trace_schema.py" "$STAGE_DIR/trace_parity.py" "$STAGE_DIR/storage_trace.py" "$STAGE_DIR/abi_support.py" "$STAGE_DIR/setup_reasoner.py" "$STAGE_DIR/foundry_ast_setup.py" "$STAGE_DIR/foundry_build.py" "$STAGE_DIR/hardhat_tools.py" "$STAGE_DIR/hardhat_deployment.py" "$STAGE_DIR/deployment_review.py" "$STAGE_DIR/workspace_tools.py" "$STAGE_DIR/source_risk.py" "$STAGE_DIR/finding_explainer.py" "$STAGE_DIR/block_tools.py" "$STAGE_DIR/proxy_engine.py" "$STAGE_DIR/opcode_intelligence.py" "$STAGE_DIR/token_economics.py" "$STAGE_DIR/archetypes/__init__.py" "$STAGE_DIR/archetypes/_index.py"
+python3 -m py_compile   "$STAGE_DIR/bootstrap.py"   "$STAGE_DIR/lk.py" "$STAGE_DIR/command_wrapper.py" "$STAGE_DIR/capability_registry.py"   "$STAGE_DIR/forge_tools.py"   "$STAGE_DIR/generator.py"   "$STAGE_DIR/slither_tools.py"   "$STAGE_DIR/audit_context.py" "$STAGE_DIR/shared_context.py" "$STAGE_DIR/fixture_context.py"   "$STAGE_DIR/project_detection.py"   "$STAGE_DIR/clone_tools.py"   "$STAGE_DIR/break_playbook.py" "$STAGE_DIR/break_engine.py" "$STAGE_DIR/library_linker.py" "$STAGE_DIR/network_manager.py" "$STAGE_DIR/runtime_verification.py"   "$STAGE_DIR/audit_engine.py"   "$STAGE_DIR/benchmark.py"   "$STAGE_DIR/system_model.py"   "$STAGE_DIR/project_tools.py" "$STAGE_DIR/lab_target_scope.py" "$STAGE_DIR/source_index.py" "$STAGE_DIR/source_ast.py" "$STAGE_DIR/source_link.py" "$STAGE_DIR/source_graph.py" "$STAGE_DIR/source_explorer.py" "$STAGE_DIR/protocol_intelligence.py" "$STAGE_DIR/eth_flow.py" "$STAGE_DIR/question_engine.py" "$STAGE_DIR/workflow_engine.py"   "$STAGE_DIR/analysis_adapters.py"   "$STAGE_DIR/verification_adapters.py" "$STAGE_DIR/composite_audit.py"   "$STAGE_DIR/test_generation.py" "$STAGE_DIR/test_generation_analysis.py"   "$STAGE_DIR/generation_plugins.py"   "$STAGE_DIR/behavioral_validation.py"   "$STAGE_DIR/verification_benchmark.py"   "$STAGE_DIR/verification_cli.py"   "$STAGE_DIR/signal_investigation.py"   "$STAGE_DIR/import_helper.py"   "$STAGE_DIR/solidity_cheatsheet.py"   "$STAGE_DIR/solidity_cheat_topics.py"   "$STAGE_DIR/solidity_cheat_data.py"   "$STAGE_DIR/solidity_connect_data.py" "$STAGE_DIR/ai_harness.py" "$STAGE_DIR/test_repair.py" "$STAGE_DIR/provider_adapters.py" "$STAGE_DIR/agent_runtime.py" "$STAGE_DIR/evidence_ledger.py" "$STAGE_DIR/security_review.py" "$STAGE_DIR/error_context.py" "$STAGE_DIR/error_advisor.py" "$STAGE_DIR/test_planner.py" "$STAGE_DIR/experience_memory.py" "$STAGE_DIR/ai_workflow.py" "$STAGE_DIR/jev_engine.py" "$STAGE_DIR/attack_library.py" "$STAGE_DIR/attack_catalog.py" "$STAGE_DIR/attack_engine.py" "$STAGE_DIR/attack_research.py" "$STAGE_DIR/attack_synthesis.py" "$STAGE_DIR/protocol_graph.py" "$STAGE_DIR/multiwave_audit.py" "$STAGE_DIR/godmode.py" "$STAGE_DIR/arithmetic_review.py" "$STAGE_DIR/proof_evidence.py" "$STAGE_DIR/forge_state_diff.py" "$STAGE_DIR/trace_evidence.py" "$STAGE_DIR/trace_schema.py" "$STAGE_DIR/trace_parity.py" "$STAGE_DIR/storage_trace.py" "$STAGE_DIR/abi_support.py" "$STAGE_DIR/setup_reasoner.py" "$STAGE_DIR/foundry_ast_setup.py" "$STAGE_DIR/foundry_build.py" "$STAGE_DIR/hardhat_tools.py" "$STAGE_DIR/hardhat_deployment.py" "$STAGE_DIR/deployment_review.py" "$STAGE_DIR/workspace_tools.py" "$STAGE_DIR/source_risk.py" "$STAGE_DIR/finding_explainer.py" "$STAGE_DIR/block_tools.py" "$STAGE_DIR/proxy_engine.py" "$STAGE_DIR/evm_reachability.py" "$STAGE_DIR/operation_safety.py" "$STAGE_DIR/opcode_intelligence.py" "$STAGE_DIR/token_economics.py" "$STAGE_DIR/archetypes/__init__.py" "$STAGE_DIR/archetypes/_index.py"
 bash -n "$REPO_DIR/bin/lk"
 
 # Publish exactly the validated stage so the manifest always describes the
@@ -91,6 +95,9 @@ cp "$STAGE_DIR/source_ast.py" "$TARGET_LOWKEY_DIR/source_ast.py"
 cp "$STAGE_DIR/source_link.py" "$TARGET_LOWKEY_DIR/source_link.py"
 cp "$STAGE_DIR/source_graph.py" "$TARGET_LOWKEY_DIR/source_graph.py"
 cp "$STAGE_DIR/source_explorer.py" "$TARGET_LOWKEY_DIR/source_explorer.py"
+cp "$STAGE_DIR/protocol_intelligence.py" "$TARGET_LOWKEY_DIR/protocol_intelligence.py"
+mkdir -p "$TARGET_LOWKEY_DIR/protocol_graph_assets"
+cp "$STAGE_DIR/protocol_graph_assets/"*.svg "$TARGET_LOWKEY_DIR/protocol_graph_assets/"
 cp "$STAGE_DIR/eth_flow.py" "$TARGET_LOWKEY_DIR/eth_flow.py"
 cp "$STAGE_DIR/question_engine.py" "$TARGET_LOWKEY_DIR/question_engine.py"
 cp "$STAGE_DIR/workflow_engine.py" "$TARGET_LOWKEY_DIR/workflow_engine.py"
@@ -102,6 +109,7 @@ cp "$STAGE_DIR/generation_plugins.py" "$TARGET_LOWKEY_DIR/generation_plugins.py"
 cp "$STAGE_DIR/behavioral_validation.py" "$TARGET_LOWKEY_DIR/behavioral_validation.py"
 cp "$STAGE_DIR/verification_benchmark.py" "$TARGET_LOWKEY_DIR/verification_benchmark.py"
 cp "$STAGE_DIR/verification_cli.py" "$TARGET_LOWKEY_DIR/verification_cli.py"
+cp "$STAGE_DIR/composite_audit.py" "$TARGET_LOWKEY_DIR/composite_audit.py"
 cp "$STAGE_DIR/signal_investigation.py" "$TARGET_LOWKEY_DIR/signal_investigation.py"
 cp "$STAGE_DIR/import_helper.py" "$TARGET_LOWKEY_DIR/import_helper.py"
 cp "$STAGE_DIR/solidity_cheatsheet.py" "$TARGET_LOWKEY_DIR/solidity_cheatsheet.py"
@@ -156,6 +164,8 @@ cp "$STAGE_DIR/block_tools.py" "$TARGET_LOWKEY_DIR/block_tools.py"
 cp "$STAGE_DIR/opcode_intelligence.py" "$TARGET_LOWKEY_DIR/opcode_intelligence.py"
 cp "$STAGE_DIR/token_economics.py" "$TARGET_LOWKEY_DIR/token_economics.py"
 cp "$STAGE_DIR/proxy_engine.py" "$TARGET_LOWKEY_DIR/proxy_engine.py"
+cp "$STAGE_DIR/evm_reachability.py" "$TARGET_LOWKEY_DIR/evm_reachability.py"
+cp "$STAGE_DIR/operation_safety.py" "$TARGET_LOWKEY_DIR/operation_safety.py"
 mkdir -p "$TARGET_LOWKEY_DIR/templates"
 cp "$STAGE_DIR/templates/step_harness.sol.tmpl" "$TARGET_LOWKEY_DIR/templates/step_harness.sol.tmpl"
 mkdir -p "$TARGET_LOWKEY_DIR/archetypes"
@@ -222,6 +232,7 @@ installed = {
     str(lowkey_dir / "source_ast.py"): sha256(lowkey_dir / "source_ast.py"),
     str(lowkey_dir / "source_link.py"): sha256(lowkey_dir / "source_link.py"),
     str(lowkey_dir / "source_explorer.py"): sha256(lowkey_dir / "source_explorer.py"),
+    str(lowkey_dir / "protocol_intelligence.py"): sha256(lowkey_dir / "protocol_intelligence.py"),
     str(lowkey_dir / "eth_flow.py"): sha256(lowkey_dir / "eth_flow.py"),
     str(lowkey_dir / "question_engine.py"): sha256(lowkey_dir / "question_engine.py"),
     str(lowkey_dir / "workflow_engine.py"): sha256(lowkey_dir / "workflow_engine.py"),
@@ -233,6 +244,7 @@ installed = {
     str(lowkey_dir / "behavioral_validation.py"): sha256(lowkey_dir / "behavioral_validation.py"),
     str(lowkey_dir / "verification_benchmark.py"): sha256(lowkey_dir / "verification_benchmark.py"),
     str(lowkey_dir / "verification_cli.py"): sha256(lowkey_dir / "verification_cli.py"),
+    str(lowkey_dir / "composite_audit.py"): sha256(lowkey_dir / "composite_audit.py"),
     str(lowkey_dir / "import_helper.py"): sha256(lowkey_dir / "import_helper.py"),
     str(lowkey_dir / "solidity_cheatsheet.py"): sha256(lowkey_dir / "solidity_cheatsheet.py"),
     str(lowkey_dir / "solidity_cheat_topics.py"): sha256(lowkey_dir / "solidity_cheat_topics.py"),
@@ -287,6 +299,8 @@ installed = {
     str(lowkey_dir / "opcode_intelligence.py"): sha256(lowkey_dir / "opcode_intelligence.py"),
     str(lowkey_dir / "token_economics.py"): sha256(lowkey_dir / "token_economics.py"),
     str(lowkey_dir / "proxy_engine.py"): sha256(lowkey_dir / "proxy_engine.py"),
+    str(lowkey_dir / "evm_reachability.py"): sha256(lowkey_dir / "evm_reachability.py"),
+    str(lowkey_dir / "operation_safety.py"): sha256(lowkey_dir / "operation_safety.py"),
     str(lowkey_dir / "archetypes" / "__init__.py"): sha256(lowkey_dir / "archetypes" / "__init__.py"),
     str(lowkey_dir / "archetypes" / "_index.py"): sha256(lowkey_dir / "archetypes" / "_index.py"),
     str(lowkey_dir / "archetypes" / "vault4626.json"): sha256(lowkey_dir / "archetypes" / "vault4626.json"),
@@ -301,6 +315,8 @@ installed = {
     str(lowkey_dir / "archetypes" / "proxy.json"): sha256(lowkey_dir / "archetypes" / "proxy.json"),
     str(bin_dir / "lk"): sha256(bin_dir / "lk"),
 }
+for asset in sorted((lowkey_dir / "protocol_graph_assets").glob("*.svg")):
+    installed[str(asset)] = sha256(asset)
 
 manifest = {
     "version": 1,
@@ -346,6 +362,7 @@ Files copied:
   - $TARGET_LOWKEY_DIR/behavioral_validation.py
   - $TARGET_LOWKEY_DIR/verification_benchmark.py
   - $TARGET_LOWKEY_DIR/verification_cli.py
+  - $TARGET_LOWKEY_DIR/composite_audit.py
   - $TARGET_LOWKEY_DIR/import_helper.py
   - $TARGET_LOWKEY_DIR/solidity_cheatsheet.py
   - $TARGET_LOWKEY_DIR/solidity_cheat_topics.py
@@ -390,6 +407,8 @@ Files copied:
   - $TARGET_LOWKEY_DIR/opcode_intelligence.py
   - $TARGET_LOWKEY_DIR/token_economics.py
   - $TARGET_LOWKEY_DIR/proxy_engine.py
+  - $TARGET_LOWKEY_DIR/evm_reachability.py
+  - $TARGET_LOWKEY_DIR/operation_safety.py
   - $TARGET_LOWKEY_DIR/deployment_review.py
   - $TARGET_LOWKEY_DIR/eth_flow.py
   - $TARGET_LOWKEY_DIR/archetypes/__init__.py

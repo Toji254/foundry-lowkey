@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """LowkeyForge: a thin, audit-focused interface over the native Forge CLI."""
 from __future__ import annotations
+import hashlib
 import json
 import os
 import re
@@ -8,6 +9,8 @@ import shutil
 import signal
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -15,6 +18,18 @@ MODULE_DIR = Path(__file__).resolve().parent
 if str(MODULE_DIR) not in sys.path:
     sys.path.insert(0, str(MODULE_DIR))
 import audit_context
+try:
+    import operation_safety
+except ImportError:
+    operation_safety = None
+try:
+    from network_manager import NetworkManager, NetworkError
+except ImportError:
+    try:
+        from lowkey.network_manager import NetworkManager, NetworkError
+    except ImportError:
+        NetworkManager = None
+        NetworkError = RuntimeError
 try:
     import project_tools
 except ImportError:
@@ -1299,6 +1314,427 @@ def run_audit(args: Sequence[str]) -> int:
     return result_code
 
 
+def _forge_option_value(args: Sequence[str], option: str) -> str | None:
+    for index, item in enumerate(args):
+        value = str(item)
+        if value == option and index + 1 < len(args):
+            return str(args[index + 1])
+        if value.startswith(option + "="):
+            return value.split("=", 1)[1]
+    return None
+
+
+def _forge_rpc_json(rpc_url: str, method: str, params: list | None = None):
+    payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or []}).encode("utf-8")
+    request = urllib.request.Request(
+        rpc_url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=3) as response:
+        body = json.loads(response.read().decode("utf-8"))
+    if not isinstance(body, dict):
+        raise ValueError("RPC returned a malformed response")
+    if body.get("error"):
+        raise ValueError(str(body["error"]))
+    return body.get("result")
+
+
+def _forge_broadcast_network_identity(root: Path, rpc_url: str | None) -> dict:
+    """Do not confuse loopback/private endpoints with Lowkey-owned Anvil."""
+    if not rpc_url:
+        return {
+            "identity_verified": False,
+            "managed_session_verified": False,
+            "execution_boundary": "UNKNOWN",
+            "reason": "Forge broadcast has no explicit RPC URL; endpoint identity is unknown.",
+        }
+    if operation_safety is None:
+        return {
+            "identity_verified": False,
+            "managed_session_verified": False,
+            "execution_boundary": "UNKNOWN",
+            "reason": "The shared operation-safety module is not installed.",
+        }
+    try:
+        chain_raw = _forge_rpc_json(rpc_url, "eth_chainId", [])
+        chain_id = int(str(chain_raw), 16) if str(chain_raw).lower().startswith("0x") else int(chain_raw)
+        genesis = _forge_rpc_json(rpc_url, "eth_getBlockByNumber", ["0x0", False])
+        genesis_hash = genesis.get("hash") if isinstance(genesis, dict) else None
+        managed = None
+        if NetworkManager is not None:
+            manager = NetworkManager(root, shutil.which("anvil") or "anvil")
+            for item in manager.list():
+                if str(item.get("rpc") or "").rstrip("/").lower() != str(rpc_url).rstrip("/").lower():
+                    continue
+                status = manager.status(str(item.get("name") or ""))
+                if (
+                    isinstance(status, dict)
+                    and status.get("process_owned") is True
+                    and status.get("rpc_healthy") is True
+                    and status.get("identity_block_matches") is True
+                ):
+                    managed = status
+                    break
+        managed_session = None
+        if managed:
+            managed_session = {
+                "id": managed.get("id"),
+                "rpc": managed.get("rpc"),
+                "chain_id": managed.get("chain_id"),
+                "genesis_hash": managed.get("genesis_hash"),
+                "identity_block_hash": managed.get("identity_block_hash"),
+                "identity_block_matches": managed.get("identity_block_matches") is True,
+                "rpc_healthy": managed.get("rpc_healthy") is True,
+                "process_owned": managed.get("process_owned") is True,
+            }
+        identity = operation_safety.identify_network(
+            rpc_url,
+            chain_id=chain_id,
+            genesis_hash=genesis_hash,
+            managed_session=managed_session,
+        )
+        identity["reason"] = (
+            "Verified process-owned Lowkey Anvil session and identity block."
+            if identity.get("managed_session_verified")
+            else "RPC identity is known, but it is not a process-owned Lowkey Anvil session."
+        )
+        return identity
+    except Exception as error:
+        return {
+            "identity_verified": False,
+            "managed_session_verified": False,
+            "execution_boundary": "UNKNOWN",
+            "reason": f"RPC identity could not be verified ({type(error).__name__}: {error}).",
+        }
+
+
+def record_operation_impact(
+    root: Path,
+    command: str,
+    operation: str,
+    *,
+    boundary: str,
+    mode: str,
+    impacts: Sequence[str],
+    risks: Sequence[str] = (),
+    irreversible: bool | None = None,
+    rpc_url: str | None = None,
+    network: dict | None = None,
+) -> dict:
+    """Record a shared multidimensional impact classification for native Forge/Hardhat paths."""
+    impact = operation_safety.classify_operation(
+        operation,
+        rpc_url=rpc_url,
+        network=network,
+        execution_boundary=boundary,
+        execution_mode=mode,
+        impact_categories=list(impacts),
+        risk_attributes=list(risks),
+        irreversible=irreversible,
+    ) if operation_safety is not None else {
+        "execution_boundary": "UNKNOWN",
+        "execution_mode": "UNKNOWN",
+        "impact_categories": ["UNKNOWN_IMPACT"],
+        "risk_attributes": ["UNKNOWN_IMPACT"],
+    }
+    try:
+        audit_context.emit(
+            "operation-impact", root, tool="operation-safety", status="classified",
+            summary=str(command), data={"command": str(command), **impact},
+        )
+    except Exception:
+        pass
+    return impact
+
+
+def _forge_project_execution_fingerprint(root: Path) -> dict:
+    """Hash bounded project Solidity/config inputs without exposing their contents."""
+    root = root.resolve()
+    excluded = {
+        ".git", ".lowkey", ".audit", ".venv", "venv", ".tox", "node_modules",
+        "out", "cache", "broadcast", "artifacts", "build", "dist", "target", "coverage",
+    }
+    candidates: set[Path] = set()
+    for current, directories, files in os.walk(root, followlinks=False):
+        current_path = Path(current)
+        directories[:] = [
+            name for name in sorted(directories)
+            if name.casefold() not in excluded and not (current_path / name).is_symlink()
+        ]
+        for name in files:
+            path = current_path / name
+            if path.is_symlink():
+                continue
+            relative = path.relative_to(root).as_posix()
+            if path.suffix.lower() == ".sol" or relative in {
+                "foundry.toml", "remappings.txt", "soldeer.lock", ".env", ".gitmodules",
+            }:
+                candidates.add(path)
+                if len(candidates) > 10000:
+                    raise ValueError("project execution plan exceeds the 10,000-file safety limit")
+    manifest = []
+    total_bytes = 0
+    for path in sorted(candidates, key=lambda item: item.relative_to(root).as_posix()):
+        stat = path.stat()
+        total_bytes += stat.st_size
+        if stat.st_size > 32 * 1024 * 1024 or total_bytes > 200 * 1024 * 1024:
+            raise ValueError("project execution plan exceeds the bounded 200 MiB source/configuration limit")
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        manifest.append({"path": path.relative_to(root).as_posix(), "size": stat.st_size, "sha256": digest.hexdigest()})
+    payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return {
+        "file_count": len(manifest),
+        "bytes_hashed": total_bytes,
+        "manifest_sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
+def _forge_transaction_sender(args: Sequence[str], rpc_url: str) -> str | None:
+    explicit_sender = _forge_option_value(args, "--sender") or _forge_option_value(args, "--from")
+    private_key = _forge_option_value(args, "--private-key")
+    account_name = _forge_option_value(args, "--account")
+    cast = shutil.which("cast")
+    signer_address = None
+    if private_key:
+        if not cast:
+            return None
+        try:
+            result = subprocess.run(
+                [cast, "wallet", "address", "--private-key", private_key],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            matches = re.findall(r"0x[0-9a-fA-F]{40}", result.stdout or "")
+            if result.returncode == 0 and matches:
+                signer_address = matches[-1].lower()
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if not signer_address:
+            return None
+    elif account_name:
+        if not cast:
+            return None
+        try:
+            result = subprocess.run(
+                [cast, "wallet", "address", "--account", account_name],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            matches = re.findall(r"0x[0-9a-fA-F]{40}", result.stdout or "")
+            if result.returncode == 0 and matches:
+                signer_address = matches[-1].lower()
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if not signer_address:
+            return None
+    elif any(_forge_option_value(args, option) is not None for option in ("--mnemonic", "--mnemonic-path")):
+        # Mnemonic/HD signer resolution must be explicit; do not assume account 0.
+        return None
+
+    if explicit_sender:
+        if not re.fullmatch(r"0x[0-9a-fA-F]{40}", explicit_sender):
+            return None
+        explicit_sender = explicit_sender.lower()
+        if signer_address and signer_address != explicit_sender:
+            return None
+        return explicit_sender
+    if signer_address:
+        return signer_address
+    try:
+        accounts = _forge_rpc_json(rpc_url, "eth_accounts", [])
+        if isinstance(accounts, list):
+            return next((str(item).lower() for item in accounts if re.fullmatch(r"0x[0-9a-fA-F]{40}", str(item))), None)
+    except Exception:
+        return None
+    return None
+
+
+def _forge_broadcast_plan(root: Path, command: str, args: Sequence[str]) -> dict:
+    operation = str(command or "").lower()
+    values = list(args or [])
+    rpc_url = _forge_option_value(values, "--rpc-url")
+    if not rpc_url:
+        raise ValueError("an explicit --rpc-url is required for a Forge broadcast")
+    network = _forge_broadcast_network_identity(root, rpc_url)
+    if network.get("managed_session_verified") is not True or not network.get("identity_fingerprint"):
+        raise ValueError(str(network.get("reason") or "network identity is not process-owned and verified"))
+    sender = _forge_transaction_sender(values, rpc_url)
+    if not sender:
+        raise ValueError("the transaction sender could not be independently resolved; supply --sender/--from or use a managed Anvil account")
+    script_path = None
+    script_sha256 = None
+    if operation == "script":
+        positional = [str(item) for item in values if not str(item).startswith("-")]
+        if not positional:
+            raise ValueError("Forge script path could not be resolved")
+        candidate = Path(positional[0]).expanduser()
+        candidate = (root / candidate).resolve() if not candidate.is_absolute() else candidate.resolve()
+        if not candidate.is_file() or not candidate.is_relative_to(root.resolve()):
+            raise ValueError("Forge script must be an existing file inside the active project")
+        script_path = candidate.relative_to(root.resolve()).as_posix()
+        script_sha256 = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    source_manifest = _forge_project_execution_fingerprint(root)
+    safe_arguments = []
+    hide_next = False
+    for item in values:
+        value = str(item)
+        if hide_next:
+            safe_arguments.append("<BOUND_SECRET>")
+            hide_next = False
+            continue
+        if value in {"--private-key", "--rpc-url"}:
+            safe_arguments.append(value)
+            hide_next = True
+            continue
+        if value.startswith("--private-key="):
+            safe_arguments.append("--private-key=<BOUND_SECRET>")
+            continue
+        if value.startswith("--rpc-url="):
+            safe_arguments.append("--rpc-url=<BOUND_NETWORK>")
+            continue
+        safe_arguments.append(value)
+    # The complete process environment can influence vm.env* calls and Foundry
+    # configuration; hash it in memory but never print or persist raw values.
+    environment_payload = json.dumps(sorted((str(k), str(v)) for k, v in os.environ.items()), separators=(",", ":")).encode("utf-8")
+    environment_sha256 = hashlib.sha256(environment_payload).hexdigest()
+    forge_version = "UNKNOWN"
+    binary = forge_path()
+    if binary:
+        try:
+            version = subprocess.run([binary, "--version"], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+            if version.returncode == 0:
+                forge_version = str(version.stdout or "").strip()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    canonical = {
+        "operation": operation.upper(),
+        "arguments": safe_arguments,
+        "network_identity": network.get("identity_fingerprint"),
+        "chain_id": network.get("chain_id"),
+        "genesis_hash": network.get("genesis_hash"),
+        "rpc_endpoint_fingerprint": network.get("endpoint_fingerprint"),
+        "managed_session_id": network.get("managed_session_id"),
+        "sender": sender,
+        "script_path": script_path,
+        "script_sha256": script_sha256,
+        "project_source_manifest_sha256": source_manifest["manifest_sha256"],
+        "project_source_file_count": source_manifest["file_count"],
+        "project_source_bytes": source_manifest["bytes_hashed"],
+        "environment_sha256": environment_sha256,
+        "forge_version": forge_version,
+    }
+    digest = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    display_name = Path(script_path).name if script_path else (next((item for item in safe_arguments if not item.startswith("-")), "create"))
+    return {
+        "intent_sha256": digest,
+        "confirmation_phrase": f"RUN LOCAL FORGE {display_name} {digest[:12].upper()}",
+        "network": network,
+        "operation": operation,
+        "sender": sender,
+        "script_path": script_path,
+        "script_sha256": script_sha256,
+        "source_manifest": source_manifest,
+        "environment_sha256": environment_sha256,
+        "forge_version": forge_version,
+        "limitations": [
+            "The approval binds the project Solidity/configuration manifest, script file, command arguments, sender, network identity, Forge version and process environment hash.",
+            "A multi-transaction script may choose destinations, values and call data dynamically at runtime; this approval is scoped to the whole locally managed script execution, not a precomputed list of individual transactions.",
+            "Non-Solidity data files read dynamically by scripts and remote state at the selected block can still influence execution; inspect the script and its imports before approving.",
+        ],
+    }
+
+
+def _guard_forge_broadcast(root: Path, command: str, args: Sequence[str]) -> tuple[bool, str, dict]:
+    """Require identity verification and one intent-bound acknowledgement for local Forge broadcasts."""
+    operation = str(command or "").lower()
+    values = list(args or [])
+    is_script_broadcast = operation == "script" and any(
+        str(item) in {"--broadcast", "--resume"} or
+        str(item).startswith(("--broadcast=", "--resume="))
+        for item in values
+    )
+    is_create = operation == "create" and "--dry-run" not in values
+    if not (is_script_broadcast or is_create):
+        return True, "", {}
+    try:
+        plan = _forge_broadcast_plan(root, operation, values)
+    except Exception as error:
+        return False, (
+            "Forge transaction broadcast blocked: " + str(error) + ". "
+            "No Forge transaction was started. Use `lk deploy` for the reviewed local deployment flow."
+        ), {}
+    impact = operation_safety.classify_operation(
+        "deployment" if is_create else "broadcast",
+        network=plan["network"],
+        execution_boundary="MANAGED_LOCAL_EVM",
+        execution_mode="LOCAL_STATE_CHANGE",
+        impact_categories=["BLOCKCHAIN_STATE_MUTATION", "ASSET_MOVEMENT", "UNKNOWN_IMPACT"],
+        risk_attributes=["PRIVILEGED", "POTENTIALLY_IRREVERSIBLE", "UNKNOWN_IMPACT"],
+        irreversible=True,
+    ) if operation_safety is not None else {}
+    print_message = (
+        "LOWKEY / LOCAL FORGE BROADCAST REVIEW\n"
+        f"Operation       : forge {operation}\n"
+        f"Network session : {plan['network'].get('managed_session_id')}\n"
+        f"Chain ID        : {plan['network'].get('chain_id')}\n"
+        f"Sender          : {plan['sender']}\n"
+        f"Script          : {plan.get('script_path') or 'Forge create'}\n"
+        f"Script SHA-256  : {plan.get('script_sha256') or 'not applicable'}\n"
+        f"Project inputs  : {plan['source_manifest']['file_count']} file(s), {plan['source_manifest']['bytes_hashed']} bytes\n"
+        f"Environment hash: {plan['environment_sha256']}\n"
+        f"Forge version   : {plan['forge_version']}\n"
+        f"Intent SHA-256  : {plan['intent_sha256']}\n"
+        "NOTE            : A script may issue multiple runtime-dependent transactions; inspect the script and imports.\n"
+        f"Type exactly    : {plan['confirmation_phrase']}"
+    )
+    if not sys.stdin.isatty():
+        explicit_hash = str(os.environ.get("LOWKEY_NONINTERACTIVE_FORGE_INTENT_SHA256") or "").strip().lower()
+        if explicit_hash != plan["intent_sha256"]:
+            return False, (
+                "Forge broadcast blocked: non-interactive execution requires "
+                "LOWKEY_NONINTERACTIVE_FORGE_INTENT_SHA256 to equal the full current intent digest. "
+                "--yes does not bypass this guard. No Forge broadcast was started."
+            ), {"network_identity": plan["network"], "operation_impact": impact, "intent_sha256": plan["intent_sha256"]}
+    else:
+        print(print_message)
+        try:
+            answer = input("Local Forge broadcast confirmation: ").strip()
+        except (EOFError, OSError):
+            answer = ""
+        if answer != plan["confirmation_phrase"]:
+            return False, "Local Forge broadcast cancelled. The Forge process was not started.", {
+                "network_identity": plan["network"], "operation_impact": impact,
+                "intent_sha256": plan["intent_sha256"],
+            }
+    # Rebuild everything after acknowledgement. Any source/config/environment,
+    # sender or endpoint change invalidates the just-entered confirmation.
+    try:
+        current = _forge_broadcast_plan(root, operation, values)
+    except Exception as error:
+        return False, f"Forge broadcast blocked after confirmation: intent could not be revalidated ({error}).", {}
+    if current.get("intent_sha256") != plan.get("intent_sha256"):
+        return False, "Forge broadcast blocked: execution intent changed after confirmation. No Forge process was started.", {
+            "network_identity": current.get("network"), "operation_impact": impact,
+            "previous_intent_sha256": plan.get("intent_sha256"),
+            "current_intent_sha256": current.get("intent_sha256"),
+        }
+    return True, "", {
+        "network_identity": current["network"],
+        "operation_impact": impact,
+        "intent_sha256": current["intent_sha256"],
+        "limitations": current["limitations"],
+    }
+
+
 def main(argv: Iterable[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in {"-h", "--help", "help"}:
@@ -1340,6 +1776,39 @@ def main(argv: Iterable[str] | None = None) -> int:
             return die(f"Forge {command} requires foundry.toml in the selected project: {root}")
         if not command_available(command):
             return die(f"Forge command '{command}' is not supported by the installed Forge.")
+        if command in {"clean", "install", "remove", "update", "snapshot"} or (command == "cache" and rest and rest[0] in {"clean", "wipe"}):
+            package_mutation = command in {"install", "remove", "update"}
+            record_operation_impact(
+                root,
+                "lk forge " + " ".join([command, *rest[:2]]),
+                "configuration-write" if package_mutation else "filesystem-write",
+                boundary="EXTERNAL_SERVICE" if package_mutation else "LOCAL_FILESYSTEM",
+                mode="ADMINISTRATIVE_ACTION" if package_mutation else "LOCAL_STATE_CHANGE",
+                impacts=(
+                    ["FILESYSTEM_MUTATION", "REMOTE_SERVICE_MUTATION"]
+                    if package_mutation else ["FILESYSTEM_MUTATION"]
+                ),
+                risks=["PRIVILEGED"] if package_mutation else [],
+                irreversible=False,
+            )
+        allowed, reason, _evidence = _guard_forge_broadcast(root, command, rest)
+        if not allowed:
+            audit_context.emit(
+                "forge-broadcast-blocked",
+                root,
+                tool="forge",
+                status="blocked",
+                summary=f"forge {command}",
+                data={"operation": command, "rpc_url": _forge_option_value(rest, "--rpc-url"), "reason": reason},
+            )
+            audit_context.record_tool(
+                "forge-broadcast-blocked",
+                root,
+                status="blocked",
+                summary=f"forge {command}",
+                data={"operation": command, "reason": reason},
+            )
+            return die(reason, 2)
         return run_forge(args)
     return die(f"unknown Forge command '{command}'. Use 'lk forge --help'.")
 

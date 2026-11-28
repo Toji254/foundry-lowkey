@@ -141,6 +141,12 @@ def main() -> int:
                 response = page.goto(base_url + "/small/", wait_until="networkidle")
                 assert response and response.status == 200, "small graph did not load"
                 assert page.title() == "Lowkey · Protocol Graph"
+                # New workspaces intentionally open on Protocol Brief. Enter
+                # Graph workspace through the same visible navigation a user
+                # uses before asserting graph rendering and interactions.
+                assert page.locator("#protocol-intelligence-panel").is_visible()
+                page.locator('[data-intelligence-view="graph"]').click()
+                assert page.locator("#protocol-intelligence-panel").is_hidden()
                 assert page.locator("#graph .graph-node").count() >= 1
                 assert page.locator(".entrypoint-row").filter(has_text="deposit").count() == 1
 
@@ -148,18 +154,30 @@ def main() -> int:
                 page.locator(".entrypoint-row").filter(has_text="deposit").click()
                 call_edge = page.locator("#graph-edges .edge.CALLS")
                 assert call_edge.count() >= 1, "entrypoint focus did not render its internal call"
+                call_edge_id = call_edge.first.get_attribute("data-edge-id")
+                call_edge_hit_area = page.locator(
+                    '#graph-edges .edge-hit-area[data-edge-id="' + call_edge_id + '"]'
+                )
                 page.locator("#inspector").get_by_role(
-                    "button", name="Bookmark", exact=True
+                    "button", name="Bookmark this item", exact=True
                 ).click()
                 page.locator("#inspector").get_by_role(
-                    "button", name="Mark investigated", exact=True
+                    "button", name="Mark as reviewed", exact=True
                 ).click()
+                page.locator('[data-rail="bookmarks"]').click()
                 assert page.locator("#bookmark-explorer").get_by_text(
-                    "Vault.deposit(uint256)", exact=False
+                    "deposit(uint256)", exact=False
                 ).count() >= 1
 
-                # A call edge opens the exact local Solidity call-site window.
-                call_edge.first.click()
+                # Selecting a relationship explains it first. The explicit
+                # source action then opens the exact local Solidity call-site window.
+                call_edge_hit_area.focus()
+                page.keyboard.press("Enter")
+                source_action = page.locator("#inspector").get_by_role(
+                    "button", name="Open call site in source", exact=True
+                )
+                source_action.wait_for(state="visible", timeout=5000)
+                source_action.click()
                 drawer = page.locator("#source-drawer")
                 assert drawer.evaluate("(element) => !element.hidden")
                 assert page.locator("#source-view .source-line.selected").count() == 1
@@ -174,21 +192,24 @@ def main() -> int:
                     has_text="balance"
                 ).first
                 result.click()
-                assert page.locator("#inspector .entity-name").inner_text().startswith(
+                assert page.locator("#inspector .inspector-name").inner_text().startswith(
                     "Vault.balance"
                 )
                 page.locator("#fit-graph").click()
                 page.locator("#zoom-in").click()
 
-                # Relationship filters actually remove and restore their own layer.
+                # Relationship layers are exposed through the graph toolbar's
+                # Filters popover; do not manipulate its hidden controls directly.
+                page.locator("#graph-filter-toggle").click()
                 calls_filter = page.locator('[data-edge="CALLS"]')
+                assert calls_filter.is_visible(), "Graph Filters did not reveal relationship layers"
                 calls_filter.uncheck()
                 assert page.locator("#graph-edges .edge.CALLS").count() == 0
                 calls_filter.check()
                 search.fill("")
                 # Move focus off the search input before testing the global
                 # slash shortcut; otherwise "/" is typed into the input.
-                page.locator("#inspector .entity-name").click()
+                page.locator("#inspector .inspector-name").click()
                 page.keyboard.press("/")
                 assert page.evaluate(
                     "document.activeElement && document.activeElement.id"
@@ -197,8 +218,10 @@ def main() -> int:
 
                 # Local workspace state survives a page reload.
                 page.reload(wait_until="networkidle")
+                page.locator('[data-intelligence-view="graph"]').click()
+                page.locator('[data-rail="bookmarks"]').click()
                 assert page.locator("#bookmark-explorer").get_by_text(
-                    "Vault.deposit(uint256)", exact=False
+                    "deposit(uint256)", exact=False
                 ).count() >= 1
 
                 page.screenshot(
@@ -217,7 +240,11 @@ def main() -> int:
                     full_page=True,
                 )
 
-                # Expand a larger generated protocol cluster and check responsiveness.
+                # The redesigned overview intentionally does not use folder
+                # groups as graph endpoints. Validate the full large-project
+                # inventory and that a late-project entrypoint remains searchable
+                # and opens its focused evidence graph without rendering all
+                # 1,400 declarations/functions at once.
                 large = browser.new_page(viewport={"width": 1440, "height": 960})
                 large.on("pageerror", lambda error: page_errors.append(str(error)))
                 large.on(
@@ -227,20 +254,33 @@ def main() -> int:
                 )
                 response = large.goto(base_url + "/large/", wait_until="networkidle")
                 assert response and response.status == 200, "large graph did not load"
-                group = large.locator("#graph .graph-node.group").first
-                assert group.count() == 1, "large fixture did not form a single source cluster"
+                brief_text = large.locator("#protocol-intelligence-panel").inner_text()
+                assert "200 indexed contract declarations" in brief_text
+                assert "1,400" in brief_text and "600" in brief_text
+                large.locator('[data-intelligence-view="graph"]').click()
+                assert large.locator(".entrypoint-row").count() >= 1
+                large_search = large.locator("#global-search")
                 started = time.monotonic()
-                group.click()
+                large_search.fill("Vault199.withdraw")
+                result = large.locator("#search-results .search-result").filter(
+                    has_text="Vault199.withdraw"
+                ).first
+                assert result.count() == 1, "late-project entrypoint was not searchable"
+                result.click()
                 large.wait_for_function(
-                    "document.querySelectorAll('#graph .graph-node').length >= 1400",
-                    timeout=60000,
+                    "(function(){const n=document.querySelector('#inspector .inspector-name');return n&&n.textContent.startsWith('Vault199.withdraw')})()",
+                    timeout=10000,
+                )
+                large.wait_for_function(
+                    "document.querySelectorAll('#graph .graph-node').length > 0",
+                    timeout=10000,
                 )
                 large.locator("#fit-graph").click()
-                expansion_seconds = time.monotonic() - started
+                navigation_seconds = time.monotonic() - started
                 node_count = large.locator("#graph .graph-node").count()
-                assert node_count >= 1400, f"expanded graph too small: {node_count} nodes"
-                assert expansion_seconds < 25, (
-                    f"large graph interaction took {expansion_seconds:.2f}s"
+                assert node_count >= 1, "selected large-project entrypoint has no graph"
+                assert navigation_seconds < 25, (
+                    f"large-project search/navigation took {navigation_seconds:.2f}s"
                 )
                 large.screenshot(
                     path=str(screenshots / "lowkey-protocol-graph-large.png"),
@@ -254,8 +294,8 @@ def main() -> int:
                 assert not request_failures, "failed browser requests: " + "; ".join(request_failures)
                 print(
                     "PROTOCOL GRAPH BROWSER ACCEPTANCE: PASS "
-                    f"(small workflows, 768px layout, {node_count} nodes from 200 contracts / 1,200 functions, "
-                    f"large expansion {expansion_seconds:.2f}s)"
+                    f"(small workflows, 768px layout, {node_count} focused nodes from 200 contracts / 1,400 indexed functions, "
+                    f"large-project search/navigation {navigation_seconds:.2f}s)"
                 )
         finally:
             server.shutdown()

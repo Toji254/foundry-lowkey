@@ -252,14 +252,23 @@ class InstallSmokeTests(unittest.TestCase):
             source_index = pathlib.Path(home) / ".lowkey" / "source_index.py"
             source_ast = pathlib.Path(home) / ".lowkey" / "source_ast.py"
             source_link = pathlib.Path(home) / ".lowkey" / "source_link.py"
+            protocol_intelligence = pathlib.Path(home) / ".lowkey" / "protocol_intelligence.py"
+            evm_reachability = pathlib.Path(home) / ".lowkey" / "evm_reachability.py"
+            operation_safety = pathlib.Path(home) / ".lowkey" / "operation_safety.py"
             eth_flow = pathlib.Path(home) / ".lowkey" / "eth_flow.py"
             self.assertTrue(source_index.is_file())
             self.assertTrue(source_ast.is_file())
             self.assertTrue(source_link.is_file())
+            self.assertTrue(protocol_intelligence.is_file())
+            self.assertTrue(evm_reachability.is_file())
+            self.assertTrue(operation_safety.is_file())
             self.assertTrue(eth_flow.is_file())
             self.assertIn(str(source_index), install_manifest["files"])
             self.assertIn(str(source_ast), install_manifest["files"])
             self.assertIn(str(source_link), install_manifest["files"])
+            self.assertIn(str(protocol_intelligence), install_manifest["files"])
+            self.assertIn(str(evm_reachability), install_manifest["files"])
+            self.assertIn(str(operation_safety), install_manifest["files"])
             self.assertIn(str(eth_flow), install_manifest["files"])
 
             source_fixture = pathlib.Path(home) / "source-link-fixture"

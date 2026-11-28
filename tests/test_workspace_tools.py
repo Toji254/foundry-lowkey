@@ -71,9 +71,17 @@ class WorkspaceToolsTests(unittest.TestCase):
             root = pathlib.Path(tmp)
             self.workspace(root)
 
-            result = workspace_tools.main(["select", "packages/perps", "--root", str(root)])
+            with patch.object(
+                workspace_tools.forge_tools,
+                "record_operation_impact",
+            ) as record_impact:
+                result = workspace_tools.main(["select", "packages/perps", "--root", str(root)])
 
             self.assertEqual(result, 0)
+            record_impact.assert_called_once()
+            self.assertEqual(record_impact.call_args.args[1], "lk workspace select")
+            self.assertEqual(record_impact.call_args.kwargs["boundary"], "LOCAL_FILESYSTEM")
+            self.assertIn("CONFIGURATION_MUTATION", record_impact.call_args.kwargs["impacts"])
             self.assertEqual(
                 project_detection.workspace_selection(root),
                 (root / "packages/perps").resolve(),

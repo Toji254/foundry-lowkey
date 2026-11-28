@@ -93,7 +93,7 @@ class CliConsistencyTests(unittest.TestCase):
         }
         self.assertEqual(
             lk.actor_display(config),
-            f"Alice ({address}) [managed network alpha]",
+            f"Alice ({address}) [managed network alpha; impersonated]",
         )
 
     def test_status_rpc_provenance_uses_resolved_source_not_hydrated_rpc_presence(self):
@@ -1035,6 +1035,7 @@ class CliConsistencyTests(unittest.TestCase):
         with patch.object(lk, "load_abi", return_value=abi), \
              patch.object(lk, "prepare_cast_call_arguments", side_effect=lambda _config, _item, values: values), \
              patch.object(lk, "_target_health_block", return_value=None), \
+             patch.object(lk, "effective_rpc", return_value=None), \
              patch.object(lk, "_print_transaction_preview") as preview, \
              patch.object(lk, "cast_output") as cast, \
              patch("builtins.input", return_value="n") as prompt:
@@ -1054,8 +1055,21 @@ class CliConsistencyTests(unittest.TestCase):
             "outputs": [],
         }]
         config = {"target": target, "target_contract": "Vault", "actor": None, "wallets": {}}
+        managed_identity = {
+            "identity_verified": True,
+            "managed_session_verified": True,
+            "execution_boundary": "MANAGED_LOCAL_EVM",
+            "identity_fingerprint": "a" * 64,
+            "endpoint_fingerprint": "b" * 64,
+            "managed_session_id": "verified-test-session",
+            "chain_id": 31337,
+            "genesis_hash": "0x" + "1" * 64,
+            "rpc_host": "127.0.0.1",
+        }
         with patch.object(lk, "load_abi", return_value=abi), \
              patch.object(lk, "prepare_cast_call_arguments", side_effect=lambda _config, _item, values: values), \
+             patch.object(lk, "_cast_rpc_network_identity", return_value=managed_identity), \
+             patch.object(lk, "_transaction_preview_gas", return_value={"sender_resolved": True, "rpc_attempted": False}), \
              patch.object(lk, "cast_output", return_value=(0, "", "")) as cast, \
              patch.object(lk, "_print_transaction_preview") as preview:
             result = lk.run_cast([

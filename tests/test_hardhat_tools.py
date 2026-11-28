@@ -378,11 +378,13 @@ class HardhatCleanTests(unittest.TestCase):
                 return_value=(root, {"root": str(root), "backend": "hardhat"}),
             ), patch.object(hardhat_tools.bootstrap, "_is_hardhat_scope", return_value=True), \
                  patch.object(hardhat_tools, "_local_hardhat", return_value=binary), \
+                 patch.object(hardhat_tools, "_ensure_hardhat_binary") as prepare, \
+                 patch.object(hardhat_tools, "prepare_readiness") as readiness, \
                  patch.object(hardhat_tools, "_execution_environment", return_value=(env, None)), \
-                 patch.object(hardhat_tools, "prepare_readiness", return_value=0) as readiness, \
                  patch.object(hardhat_tools, "_run", return_value=0) as runner:
                 self.assertEqual(hardhat_tools.run_clean([]), 0)
-            readiness.assert_called_once_with(root, binary)
+            prepare.assert_not_called()
+            readiness.assert_not_called()
             runner.assert_called_once_with([str(binary), "clean"], root, env)
 
     def test_foundry_clean_preserves_existing_forge_handler(self):
@@ -404,8 +406,10 @@ class HardhatCleanTests(unittest.TestCase):
                 return_value=(root, {"root": str(root), "backend": "hardhat"}),
             ), patch.object(hardhat_tools.bootstrap, "_is_hardhat_scope", return_value=True), \
                  patch.object(hardhat_tools, "_local_hardhat", return_value=None), \
+                 patch.object(hardhat_tools, "_ensure_hardhat_binary") as prepare, \
                  patch.object(hardhat_tools.forge_tools, "main") as forge_main:
                 self.assertEqual(hardhat_tools.run_clean([]), 2)
+                prepare.assert_not_called()
                 forge_main.assert_not_called()
 
 

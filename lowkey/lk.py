@@ -1,6 +1,7 @@
 import hashlib
 import os
 import json
+import hashlib
 import signal
 import subprocess
 import sys
@@ -44,6 +45,10 @@ try:
     import proxy_engine
 except ImportError:
     from lowkey import proxy_engine
+try:
+    import operation_safety
+except ImportError:
+    from lowkey import operation_safety
 
 try:
     import opcode_intelligence
@@ -377,6 +382,12 @@ def save_config(config):
     # after restoring the previously active actor.
     if isinstance(config, dict) and config.get("_ephemeral"):
         return
+    _record_operation_impact(
+        "Lowkey configuration persist", "filesystem-write",
+        boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+        irreversible=False,
+    )
     os.makedirs(CONFIG_DIR, exist_ok=True)
     tmp=CONFIG_FILE+".tmp"
     try:
@@ -648,8 +659,24 @@ def _simulate_failed_send_revert(config, target, function_item, raw_values, comm
     return ("Lowkey read-only eth_call: " + message) if message else None
 
 
-def rpc_json(url, method, params=None):
-    if not url: return None
+_RPC_MANAGED_MUTATION_CAPABILITY = object()
+
+
+def rpc_json(url, method, params=None, *, _capability=None):
+    """Read an allowlisted RPC method; mutations require an internal capability.
+
+    This low-level helper is not a general RPC tunnel. Unknown methods and known
+    mutators are blocked unless a caller has already validated and journaled
+    the specific managed-local operation.
+    """
+    if not url:
+        return None
+    if not operation_safety.is_read_only_rpc_method(method):
+        if not (
+            operation_safety.is_managed_local_rpc_mutation_method(method)
+            and _capability is _RPC_MANAGED_MUTATION_CAPABILITY
+        ):
+            return None
     try:
         payload=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params or []}).encode()
         req=urllib_request.Request(url, data=payload, headers={"Content-Type":"application/json"})
@@ -660,30 +687,73 @@ def rpc_json(url, method, params=None):
     except Exception:
         return None
 
-def rpc_json_ok(url, method, params=None):
-    """Execute a JSON-RPC mutation and distinguish success-with-null from an RPC error."""
+
+def rpc_json_ok(url, method, params=None, *, project_root=None):
+    """Execute an allowlisted managed-local RPC mutation with a journaled boundary."""
     if not url:
         return False, "RPC URL is not configured"
+    if not operation_safety.is_managed_local_rpc_mutation_method(method):
+        return False, "RPC method is not a supported managed-local node mutation."
+    if project_root is None:
+        return False, "A project root is required to verify the managed Lowkey Anvil session."
+    owned, network_identity, reason = operation_safety.require_managed_local_evm(project_root, url)
+    if not owned:
+        return False, str(reason or "RPC endpoint is not a verified project-owned Lowkey Anvil session.")
+    impact = operation_safety.rpc_method_impact(method)
+    try:
+        audit_context.emit(
+            "operation-impact",
+            Path(project_root).expanduser().resolve(),
+            tool="operation-safety",
+            status="attempted",
+            summary=f"managed local RPC mutation {method}",
+            data={
+                "command": f"managed local RPC mutation {method}",
+                "execution_boundary": impact["execution_boundary"],
+                "execution_mode": impact["execution_mode"],
+                "impact_categories": impact["impact_categories"],
+                "risk_attributes": impact["risk_attributes"],
+                "network_identity": network_identity,
+            },
+        )
+    except Exception as exc:
+        return False, f"Operation journal refused the mutation; no RPC request was sent: {exc}"
     try:
         payload=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params or []}).encode()
         req=urllib_request.Request(url, data=payload, headers={"Content-Type":"application/json"})
         with urllib_request.urlopen(req, timeout=2.0) as response:
             body=json.loads(response.read().decode("utf-8"))
         if not isinstance(body, dict):
-            return False, "RPC returned a non-object response"
-        error = body.get("error")
-        if error is not None:
-            if isinstance(error, dict):
-                detail = error.get("message") or str(error)
-            else:
-                detail = str(error)
-            return False, detail
-        # JSON-RPC methods such as eth_sendTransaction/anvil_setCode may
-        # legitimately return result:null on success. Presence of no error is
-        # the success condition; do not interpret null as failure.
-        return True, body.get("result")
+            detail = "RPC returned a non-object response"
+            ok, result = False, None
+        elif body.get("error") is not None:
+            error = body.get("error")
+            detail = error.get("message") or str(error) if isinstance(error, dict) else str(error)
+            ok, result = False, None
+        else:
+            detail = ""
+            ok, result = True, body.get("result")
     except Exception as exc:
-        return False, str(exc)
+        ok, result, detail = False, None, str(exc)
+    try:
+        audit_context.emit(
+            "operation-impact",
+            Path(project_root).expanduser().resolve(),
+            tool="operation-safety",
+            status="completed" if ok else "failed",
+            summary=f"managed local RPC mutation {method}",
+            data={
+                "command": f"managed local RPC mutation {method}",
+                "result_received": bool(ok),
+                "error": str(detail)[:300] if detail else None,
+                "network_identity": network_identity,
+            },
+        )
+    except Exception:
+        # The attempted event was durably written before the request. A failure
+        # to append its outcome must not misreport or undo the actual RPC result.
+        pass
+    return (True, result) if ok else (False, detail)
 
 def local_port_open(host,port):
     try:
@@ -1355,8 +1425,14 @@ def register_managed_network_actor(config, account_index, alias):
         return fail("Error: no active managed network session. Run `lk lab network use <name>` first.")
     try:
         manager = NetworkManager(audit_context.foundry_project_root(), tool_path("anvil") or "anvil")
+        _record_operation_impact(
+            "lk actor register managed-network alias", "network-config",
+            boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+            impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+            irreversible=False,
+        )
         registered = manager.register_actor(str(session["id"]), int(account_index), str(alias))
-        selected = manager.set_actor(str(session["id"]), registered["actor"])
+        manager.set_actor(str(session["id"]), registered["actor"])
     except (NetworkError, TypeError, ValueError) as exc:
         return fail(f"Error registering managed-network actor: {exc}")
     config["actor"] = registered["actor"]
@@ -1379,9 +1455,16 @@ def select_managed_network_actor(config, name_or_index):
     address = actors.get(profile) if isinstance(actors, dict) else None
     if not is_address(address):
         return fail(f"Error: actor {token!r} is not available in the selected managed network.")
-    config["actor"] = profile
     manager = NetworkManager(audit_context.foundry_project_root(), tool_path("anvil") or "anvil")
+    if session.get("active_actor") != profile:
+        _record_operation_impact(
+            "lk actor select managed-network session actor", "network-config",
+            boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+            impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+            irreversible=False,
+        )
     manager.set_actor(str(session.get("id")), profile)
+    config["actor"] = profile
     config["_network_actor_selection"] = {"session_id": session.get("id"), "actor": profile}
     print(f"Actor selected: {profile} ({address}) [managed network {session.get('name')}]")
     print("Signer mode: Anvil-unlocked account; no private key is stored by Lowkey.")
@@ -1476,7 +1559,7 @@ def actor_display(config):
         session = config.get("_active_network_session") if isinstance(config, dict) else None
         if session_id and isinstance(session, dict) and str(session.get("id")) == str(session_id):
             session_name = str(session.get("name") or "managed")
-            return f"{actor} ({address}) [managed network {session_name}]"
+            return f"{actor} ({address}) [managed network {session_name}; impersonated]"
         return f"{actor} ({address}) [impersonated]"
     if isinstance(entry,dict) and entry.get("env"):
         return f"{actor} (env:{entry['env']})"
@@ -2904,6 +2987,11 @@ def materialize_audit_abi(target, source_path, config):
         "contractName": str(contract),
         "abi": abi,
     }
+    _record_operation_impact(
+        "lk ABI materialize", "filesystem-write",
+        boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+    )
     try:
         destination.parent.mkdir(parents=True, exist_ok=True)
         rendered = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
@@ -3732,6 +3820,39 @@ def _state_variable_layout_data(config, artifact):
     )
 
 
+def _storage_struct_member_layout(types, type_id):
+    """Resolve a struct nested directly, in a mapping value, or in an array base."""
+    current_id = type_id
+    visited = set()
+    while isinstance(current_id, str) and current_id not in visited:
+        visited.add(current_id)
+        info = types.get(current_id, {}) if isinstance(types, dict) else {}
+        if not isinstance(info, dict):
+            return []
+        members = info.get("members")
+        if isinstance(members, list) and members:
+            result = []
+            for member in members:
+                if not isinstance(member, dict):
+                    continue
+                member_type_id = member.get("type")
+                result.append({
+                    "name": str(member.get("label") or "<unnamed>"),
+                    "type": storage_type_label(types, member_type_id) or str(member_type_id or "unknown"),
+                    "slot": str(member.get("slot", "—")),
+                    "offset": int(member.get("offset") or 0),
+                })
+            return result
+        encoding = str(info.get("encoding") or "")
+        if encoding == "mapping":
+            current_id = info.get("value")
+        elif encoding == "dynamic_array":
+            current_id = info.get("base")
+        else:
+            return []
+    return []
+
+
 def _function_state_variable_records(config, artifact, source_path, contract_name, getter_names):
     """Combine compiler slots with source-level visibility and declaration metadata."""
     types, storage = _state_variable_layout_data(config, artifact)
@@ -3779,13 +3900,14 @@ def _function_state_variable_records(config, artifact, source_path, contract_nam
             or "[]" in declared_type
         )
         getter = name in getter_names
+        struct_members = _storage_struct_member_layout(types, type_id)
         records.append({
             "name": name, "type": type_label, "visibility": visibility,
             "slot": str(entry.get("slot", "—")), "offset": int(entry.get("offset") or 0),
             "access": "ABI GETTER" if getter else "RAW STORAGE",
             "getter": getter, "composite": composite, "storage": True,
             "source": f"{source_path}:{declaration['line']}" if source_path and declaration else str(source_path or "source unavailable"),
-            "type_id": type_id,
+            "type_id": type_id, "struct_members": struct_members,
         })
 
     # Constants and immutables are state declarations too, but have no ordinary slots.
@@ -3822,6 +3944,11 @@ def _print_state_variable_inventory(records, verbose=False):
             print(f"  slot       : {record['slot']} (byte offset {record['offset']})" if record["storage"] else "  slot       : not stored in ordinary contract storage")
             print(f"  access     : {record['access']}")
             print(f"  source     : {record['source']}")
+            for member in record.get("struct_members", []):
+                print(
+                    f"  struct field: {member['name']} : {member['type']} "
+                    f"(slot {member['slot']}, byte offset {member['offset']})"
+                )
         return
     name_width = min(max(4, max(len(str(item["name"])) for item in records)), 24)
     type_width = min(max(4, max(len(str(item["type"])) for item in records)), 32)
@@ -3832,11 +3959,26 @@ def _print_state_variable_inventory(records, verbose=False):
     print("  ".join(headers[index].ljust(widths[index]) for index in range(len(headers))))
     print("-" * (sum(widths) + 2 * (len(headers) - 1)))
     for record in records:
-        cells = [
-            str(record["name"])[:name_width], str(record["type"])[:type_width],
-            str(record["visibility"]), str(record["slot"]), str(record["access"]),
-        ]
-        print("  ".join(cells[index].ljust(widths[index]) for index in range(len(cells))))
+        # Keep the table compact without silently cutting off identifiers or
+        # composite Solidity types. Long cells wrap onto aligned continuation rows.
+        name_lines = textwrap.wrap(
+            str(record["name"]), width=name_width,
+            break_long_words=True, break_on_hyphens=False,
+        ) or [""]
+        type_lines = textwrap.wrap(
+            str(record["type"]), width=type_width,
+            break_long_words=True, break_on_hyphens=False,
+        ) or [""]
+        line_count = max(len(name_lines), len(type_lines))
+        for line_index in range(line_count):
+            cells = [
+                name_lines[line_index] if line_index < len(name_lines) else "",
+                type_lines[line_index] if line_index < len(type_lines) else "",
+                str(record["visibility"]) if line_index == 0 else "",
+                str(record["slot"]) if line_index == 0 else "",
+                str(record["access"]) if line_index == 0 else "",
+            ]
+            print("  ".join(cells[index].ljust(widths[index]) for index in range(len(cells))))
 
 def _function_storage_labels(target, config, artifact):
     labels = set()
@@ -6590,11 +6732,415 @@ def run_opcodes(config, args=None):
     return 0 if result.get("supported") else 2
 
 
+
+def _trace_source_mapping_report(config, root, rpc, tx_hash):
+    """Collect bounded transaction PCs and resolve source only for exact runtime matches."""
+    report = {
+        "status": "SOURCE_MAPPING_UNAVAILABLE",
+        "transaction_hash": tx_hash,
+        "frame_execution": {},
+        "frame_source_mappings": {},
+        "limitations": [
+            "Source mapping is optional and requires debug_traceTransaction callTracer and structLogs support.",
+            "A trace PC is not linked to source unless the code address matches a compiler artifact and its source bytes are current.",
+        ],
+    }
+    tx = rpc_json(rpc, "eth_getTransactionByHash", [tx_hash])
+    receipt = rpc_json(rpc, "eth_getTransactionReceipt", [tx_hash])
+    if not isinstance(tx, dict) or not isinstance(receipt, dict):
+        report["reason"] = "Transaction or receipt metadata is unavailable from the selected RPC."
+        return report
+    if (
+        str(receipt.get("transactionHash") or "").lower() != str(tx_hash).lower()
+        or str(tx.get("hash") or "").lower() != str(tx_hash).lower()
+    ):
+        report["reason"] = "RPC transaction and receipt hashes do not match the requested transaction."
+        return report
+    try:
+        block_number = int(str(receipt.get("blockNumber")), 16)
+        tx_block_number = int(str(tx.get("blockNumber")), 16)
+        transaction_index = int(str(receipt.get("transactionIndex")), 16)
+        tx_index = int(str(tx.get("transactionIndex")), 16)
+    except (TypeError, ValueError):
+        report["reason"] = "Transaction or receipt has incomplete block/transaction index metadata."
+        return report
+    if block_number != tx_block_number or transaction_index != tx_index:
+        report["reason"] = "Transaction and receipt block/transaction positions do not match."
+        return report
+    if block_number < 1:
+        report["reason"] = "A parent block is required to verify runtime code stability."
+        return report
+    parent_number = block_number - 1
+    parent_block = rpc_json(rpc, "eth_getBlockByNumber", [hex(parent_number), False])
+    execution_block = rpc_json(rpc, "eth_getBlockByNumber", [hex(block_number), False])
+    if not isinstance(parent_block, dict) or not isinstance(execution_block, dict):
+        report["reason"] = "Parent or execution block identity could not be resolved."
+        return report
+    parent_hash = str(parent_block.get("hash") or "").lower()
+    block_hash = str(execution_block.get("hash") or "").lower()
+    if (
+        not re.fullmatch(r"0x[0-9a-f]{64}", parent_hash)
+        or not re.fullmatch(r"0x[0-9a-f]{64}", block_hash)
+        or str(execution_block.get("parentHash") or "").lower() != parent_hash
+        or str(receipt.get("blockHash") or "").lower() != block_hash
+    ):
+        report["reason"] = "Receipt and adjacent block hashes do not establish one consistent execution context."
+        return report
+
+    call_response = _rpc_json_response(
+        rpc, "debug_traceTransaction", [tx_hash, {"tracer": "callTracer"}], timeout=90,
+    )
+    call_trace = call_response.get("result") if isinstance(call_response, dict) else None
+    if not isinstance(call_trace, dict) or (isinstance(call_response, dict) and call_response.get("error")):
+        report["reason"] = "The selected RPC did not provide a usable callTracer result."
+        if isinstance(call_response, dict):
+            report["trace_error"] = call_response.get("error") or call_response.get("transport_error")
+        return report
+
+    struct_response = _rpc_json_response(
+        rpc, "debug_traceTransaction",
+        [tx_hash, {"disableMemory": True, "disableStorage": True}],
+        timeout=90,
+    )
+    struct_result = struct_response.get("result") if isinstance(struct_response, dict) else None
+    struct_logs = struct_result.get("structLogs") if isinstance(struct_result, dict) else None
+    if not isinstance(struct_logs, list) or not struct_logs:
+        report["reason"] = "The selected RPC did not return instruction-level structLogs."
+        if isinstance(struct_response, dict):
+            report["trace_error"] = struct_response.get("error") or struct_response.get("transport_error")
+        return report
+
+    try:
+        try:
+            from .storage_trace import normalize_struct_logs
+            from .trace_schema import normalize_calltracer
+            from .protocol_graph import map_verified_runtime_program_counters
+        except ImportError:
+            from storage_trace import normalize_struct_logs
+            from trace_schema import normalize_calltracer
+            from protocol_graph import map_verified_runtime_program_counters
+        instruction_trace = normalize_struct_logs(call_trace, struct_logs)
+        report["frame_execution"] = instruction_trace.get("frame_execution") or {}
+        report["instruction_trace_status"] = (
+            "FRAME_PC_EVIDENCE_AVAILABLE"
+            if instruction_trace.get("source_mapping_supported") is True
+            else "FRAME_PC_EVIDENCE_INCOMPLETE"
+        )
+        report["instruction_trace_diagnostics"] = {
+            "step_count": instruction_trace.get("step_count"),
+            "unmatched_frames": instruction_trace.get("unmatched_frames"),
+            "program_counter_issues": instruction_trace.get("program_counter_issues"),
+            "source_mapping_supported": instruction_trace.get("source_mapping_supported"),
+        }
+        storage_by_frame = {
+            int(index): rows
+            for index, rows in (instruction_trace.get("frame_storage") or {}).items()
+            if str(index).isdigit() and isinstance(rows, list)
+        }
+        report["canonical_trace_schema_version"] = 2
+        report["canonical_trace_events"] = normalize_calltracer(
+            call_trace, per_access_storage=storage_by_frame,
+        )
+    except Exception as exc:
+        report["reason"] = f"Instruction/call trace normalization failed safely: {type(exc).__name__}: {exc}"
+        return report
+
+    if instruction_trace.get("source_mapping_supported") is not True:
+        report["reason"] = "Instruction PCs could not be associated with every callTracer frame; source mapping was not attempted."
+        return report
+
+    chain_raw = rpc_json(rpc, "eth_chainId", [])
+    try:
+        chain_id = int(str(chain_raw), 16) if str(chain_raw).lower().startswith("0x") else int(chain_raw)
+    except (TypeError, ValueError):
+        chain_id = None
+    network_identity = _current_deployment_network_identity(config, root, rpc)
+    report["project_root_sha256"] = hashlib.sha256(
+        str(Path(root).expanduser().resolve()).encode("utf-8")
+    ).hexdigest()
+    report["network_identity"] = {
+        "chain_id": chain_id,
+        "project_id": network_identity.get("project_id"),
+        "network_session_id": network_identity.get("network_session_id"),
+        "session_kind": network_identity.get("session_kind"),
+        "reuse_permitted": network_identity.get("reuse_permitted") is True,
+        "rpc_fingerprint": network_identity.get("rpc_fingerprint"),
+        "parent_block_number": parent_number,
+        "parent_block_hash": parent_hash,
+        "block_number": block_number,
+        "block_hash": block_hash,
+        "transaction_index": transaction_index,
+    }
+    report["transaction"] = {
+        "hash": tx_hash,
+        "from": tx.get("from"),
+        "to": tx.get("to"),
+        "block_number": block_number,
+        "block_hash": block_hash,
+        "transaction_index": transaction_index,
+    }
+
+    frame_execution = report["frame_execution"]
+    frame_source_mappings = {}
+    code_cache = {}
+    artifact_paths = local_artifact_paths(root)
+    if len(artifact_paths) > 5000:
+        report["reason"] = "Artifact count exceeds the safe source-mapping scan limit."
+        report["status"] = "SOURCE_MAPPING_REFUSED"
+        return report
+
+    for frame_index, frame in sorted(frame_execution.items(), key=lambda item: int(item[0])):
+        code_address = str(frame.get("code_address") or "").lower()
+        pcs = frame.get("program_counters")
+        if not is_address(code_address) or not isinstance(pcs, list) or not pcs:
+            frame_source_mappings[str(frame_index)] = {
+                "status": "FRAME_IDENTITY_OR_PC_UNAVAILABLE", "locations": [],
+            }
+            continue
+        cached = code_cache.get(code_address)
+        if cached is None:
+            before = rpc_json(rpc, "eth_getCode", [code_address, hex(parent_number)])
+            after = rpc_json(rpc, "eth_getCode", [code_address, hex(block_number)])
+            if not isinstance(before, str) or not isinstance(after, str):
+                cached = {
+                    "status": "RUNTIME_CODE_UNAVAILABLE",
+                    "reason": "Runtime code could not be queried at both adjacent block boundaries.",
+                }
+            elif before.lower() != after.lower():
+                cached = {
+                    "status": "RUNTIME_CODE_CHANGED_ACROSS_TRANSACTION_BLOCK",
+                    "reason": "Code at this address differs between the parent and execution block; a single compiler source identity is not assumed.",
+                }
+            elif after.lower() in {"0x", "0x0"} or len(after) < 4:
+                cached = {"status": "NO_DEPLOYED_RUNTIME_CODE", "reason": "The code address has no deployed runtime at the verified block boundary."}
+            else:
+                matches = []
+                for artifact_path in artifact_paths:
+                    artifact = read_artifact(artifact_path) or {}
+                    if not isinstance(artifact.get("abi"), list):
+                        continue
+                    verification = _verify_compiled_runtime(
+                        config, root, code_address, artifact, after,
+                        artifact_path=artifact_path,
+                        network_identity=network_identity,
+                        rpc=rpc,
+                    )
+                    if (
+                        verification is not None
+                        and getattr(verification, "runtime_status", None) == "DEPLOYED"
+                        and getattr(verification, "verification", None) == "MATCHED"
+                    ):
+                        source_name = artifact_source_name(artifact, artifact_path, root)
+                        contract_name = artifact_contract_name(artifact_path, artifact)
+                        if source_name and contract_name:
+                            matches.append((artifact_path, artifact, source_name, contract_name, verification))
+                identities = {
+                    (item[2], item[3], getattr(item[4], "expected_keccak", None))
+                    for item in matches
+                }
+                if len(identities) != 1:
+                    cached = {
+                        "status": "RUNTIME_ARTIFACT_AMBIGUOUS" if matches else "NO_EXACT_RUNTIME_ARTIFACT_MATCH",
+                        "reason": (
+                            "More than one source-qualified compiler identity matches this runtime."
+                            if matches else "No local compiler artifact exactly matches this frame's runtime code."
+                        ),
+                    }
+                else:
+                    artifact_path, artifact, source_name, contract_name, verification = matches[0]
+                    mappings = []
+                    mapping_attempts = []
+                    try:
+                        build_info_paths = _artifact_build_info_paths(root, artifact_path)
+                    except Exception as error:
+                        build_info_paths = []
+                        mapping_attempts.append({"status": "BUILD_INFO_DISCOVERY_ERROR", "reason": str(error)[:300]})
+                    for build_info_path in build_info_paths:
+                        try:
+                            if build_info_path.stat().st_size > 32 * 1024 * 1024:
+                                continue
+                            build_info = json.loads(build_info_path.read_text(encoding="utf-8"))
+                            input_sources = build_info.get("input", {}).get("sources", {})
+                            source_key = next((
+                                key for key in input_sources
+                                if isinstance(key, str)
+                                and key.replace("\\\\", "/").lstrip("./") == source_name.replace("\\\\", "/").lstrip("./")
+                            ), None)
+                            if source_key is None:
+                                mapping_attempts.append({
+                                    "build_info": str(build_info_path.relative_to(Path(root).resolve())),
+                                    "status": "SOURCE_KEY_NOT_FOUND",
+                                    "reason": f"Compiler input lacks artifact source path {source_name!r}.",
+                                    "available_source_paths": sorted(
+                                        str(key) for key in input_sources if isinstance(key, str)
+                                    )[:30],
+                                })
+                                continue
+                            mapped = map_verified_runtime_program_counters(
+                                root, build_info, source_key, contract_name,
+                                pcs, verification, deployed_address=code_address,
+                            )
+                            mapping_attempts.append({
+                                "build_info": str(build_info_path.relative_to(Path(root).resolve())),
+                                "status": mapped.get("status"),
+                                "reason": mapped.get("reason"),
+                                "instruction_count": mapped.get("instruction_count"),
+                                "source_map_entries": mapped.get("source_map_entries"),
+                                "locations": len(mapped.get("locations") or []),
+                            })
+                            if mapped.get("status") in {"SOURCE_LOCATIONS_RESOLVED", "SOURCE_LOCATIONS_PARTIAL"}:
+                                mapped["build_info"] = str(build_info_path.relative_to(Path(root).resolve()))
+                                mapped["artifact"] = str(Path(artifact_path).resolve().relative_to(Path(root).resolve()))
+                                mappings.append(mapped)
+                        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                            continue
+                    if len(mappings) == 1:
+                        cached = mappings[0]
+                        cached["status"] = cached.get("status") or "SOURCE_LOCATIONS_RESOLVED"
+                    elif len(mappings) > 1:
+                        cached = {
+                            "status": "SOURCE_MAP_BUILD_AMBIGUOUS",
+                            "reason": "Multiple compiler build-info files map this exact runtime; source identity remains unresolved.",
+                        }
+                    else:
+                        cached = {
+                            "status": "SOURCE_MAP_UNAVAILABLE",
+                            "reason": "No current source map could be resolved from build-info for the exact runtime artifact.",
+                            "attempts": mapping_attempts[:12],
+                        }
+            code_cache[code_address] = cached
+        frame_source_mappings[str(frame_index)] = dict(cached)
+
+    # Trace and code lookups are only meaningful while the transaction remains
+    # in the same canonical block on the same chain. Recheck after all trace and
+    # source resolution RPCs to fail closed on a concurrent reorg.
+    final_chain_raw = rpc_json(rpc, "eth_chainId", [])
+    final_receipt = rpc_json(rpc, "eth_getTransactionReceipt", [tx_hash])
+    final_block = rpc_json(rpc, "eth_getBlockByNumber", [hex(block_number), False])
+    try:
+        final_chain_id = int(str(final_chain_raw), 16) if str(final_chain_raw).lower().startswith("0x") else int(final_chain_raw)
+    except (TypeError, ValueError):
+        final_chain_id = None
+    if (
+        final_chain_id != chain_id
+        or not isinstance(final_receipt, dict)
+        or str(final_receipt.get("transactionHash") or "").lower() != str(tx_hash).lower()
+        or str(final_receipt.get("blockHash") or "").lower() != block_hash
+        or str(final_receipt.get("transactionIndex") or "").lower() != hex(transaction_index)
+        or not isinstance(final_block, dict)
+        or str(final_block.get("hash") or "").lower() != block_hash
+        or str(final_block.get("parentHash") or "").lower() != parent_hash
+    ):
+        report["status"] = "TRACE_CONTEXT_CHANGED"
+        report["reason"] = "Chain or canonical transaction block changed while source evidence was being resolved; all source mappings were discarded."
+        report["frame_source_mappings"] = {}
+        return report
+
+    report["frame_source_mappings"] = frame_source_mappings
+    resolved = sum(
+        1 for value in frame_source_mappings.values()
+        if value.get("status") in {"SOURCE_LOCATIONS_RESOLVED", "SOURCE_LOCATIONS_PARTIAL"}
+    )
+    if resolved:
+        report["status"] = (
+            "SOURCE_MAPPING_RESOLVED"
+            if resolved == len(frame_source_mappings)
+            else "SOURCE_MAPPING_PARTIAL"
+        )
+    else:
+        report["status"] = "SOURCE_MAPPING_UNAVAILABLE"
+        report["reason"] = "No call frame could be linked to a unique current source map and exact deployed runtime."
+    report["limitations"].append(
+        "Code identity is checked at the parent and transaction block boundaries. Source links remain conservative; frames with changed, missing or ambiguous runtime code are not mapped."
+    )
+    return report
+
+
+def _save_runtime_source_mapping_artifact(root, report):
+    """Persist a content-addressed trace report without overwriting existing evidence."""
+    root_path = Path(root).expanduser().resolve()
+    audit_dir = root_path / ".audit"
+    output_dir = audit_dir / "runtime-traces"
+    if audit_dir.exists() and audit_dir.is_symlink():
+        raise RuntimeError("The project .audit directory is a symlink; refusing to write trace evidence.")
+    if output_dir.exists() and output_dir.is_symlink():
+        raise RuntimeError("The runtime-traces directory is a symlink; refusing to write evidence.")
+    output_dir_resolved = output_dir.resolve(strict=False)
+    try:
+        output_dir_resolved.relative_to(root_path)
+    except ValueError as exc:
+        raise RuntimeError("Runtime trace evidence path escapes the project root.") from exc
+    raw = json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    tx_component = str(report.get("transaction_hash") or "").lower()
+    if not re.fullmatch(r"0x[0-9a-f]{64}", tx_component):
+        tx_component = "trace"
+    filename = f"{tx_component}-{digest[:16]}.json"
+    destination = output_dir / filename
+    if destination.is_file() and destination.read_bytes() == raw:
+        return destination
+    _record_operation_impact(
+        "lk trace --source-map", "filesystem-write",
+        boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION"], risks=[], irreversible=False,
+        status="attempted", required=True, project_root=root_path,
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=".runtime-trace-", suffix=".tmp", dir=str(output_dir))
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(temporary_name, destination)
+        except FileExistsError:
+            if destination.read_bytes() != raw:
+                destination = output_dir / f"{tx_component}-{digest[:16]}-{uuid.uuid4().hex[:8]}.json"
+                os.link(temporary_name, destination)
+        directory_fd = os.open(str(output_dir), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        try:
+            os.unlink(temporary_name)
+        except OSError:
+            pass
+    relative_path = destination.relative_to(root_path).as_posix()
+    try:
+        audit_context.emit(
+            "runtime-source-map-evidence",
+            root_path,
+            tool="source-mapping",
+            status="completed",
+            summary=f"runtime source-map evidence for {report.get('transaction_hash')}",
+            data={
+                "artifact_path": relative_path,
+                "report_sha256": digest,
+                "transaction_hash": report.get("transaction_hash"),
+                "mapping_status": report.get("status"),
+                "project_root_sha256": hashlib.sha256(str(root_path).encode("utf-8")).hexdigest(),
+            },
+        )
+    except Exception as error:
+        raise RuntimeError(
+            f"Evidence file was written to {relative_path}, but the audit journal could not attest it. "
+            "The graph will not treat this source mapping as verified until journal integrity is restored."
+        ) from error
+    return destination
+
+
 def run_trace(config,args=None):
     args=list(args or [])
     tx_hash=args.pop(0) if args and args[0].startswith("0x") else last_transaction(config)
     if not tx_hash: return fail("Error: no transaction is saved for this project and target. Pass an explicit hash or send a transaction here first.")
     if not is_tx_hash(tx_hash): return fail("Error: invalid transaction ID")
+    source_map_requested = "--source-map" in args
+    if source_map_requested:
+        args.remove("--source-map")
     explicit_rpc = _explicit_cast_rpc(args)
     rpc = effective_rpc(config, explicit_rpc=explicit_rpc)
     if not rpc:
@@ -6616,6 +7162,8 @@ def run_trace(config,args=None):
     # subsequent transaction metadata lookup cannot drift to another session.
     trace_args = args if explicit_rpc else [*args, "--rpc-url", rpc]
     if grep:
+        if source_map_requested:
+            return fail("--source-map cannot be combined with --grep because grep mode does not collect a complete execution trace.")
         output=run_cast(["run",tx_hash]+trace_args,config,capture=True)
         text_output=getattr(output, "text", str(output or ""))
         matched=[line for line in text_output.splitlines() if grep.lower() in line.lower()]
@@ -6656,6 +7204,40 @@ def run_trace(config,args=None):
     print("RAW EXECUTION TRACE")
     print("-------------------")
     print(trace_text)
+    if source_map_requested:
+        print("")
+        print("RUNTIME SOURCE MAPPING")
+        print("----------------------")
+        source_report = _trace_source_mapping_report(config, root, rpc, tx_hash)
+        try:
+            evidence_path = _save_runtime_source_mapping_artifact(root, source_report)
+            source_report["evidence_file"] = str(evidence_path.relative_to(Path(root).resolve()))
+        except Exception as error:
+            print(f"Source-map evidence could not be saved safely: {error}")
+        print(f"Status: {source_report.get('status')}")
+        if source_report.get("reason"):
+            print(f"Reason: {source_report['reason']}")
+        mapped_frames = [
+            (index, value) for index, value in sorted(
+                (source_report.get("frame_source_mappings") or {}).items(),
+                key=lambda item: int(item[0]),
+            )
+            if value.get("status") in {"SOURCE_LOCATIONS_RESOLVED", "SOURCE_LOCATIONS_PARTIAL"}
+        ]
+        for frame_index, mapping in mapped_frames:
+            identity = mapping.get("source_identity") or {}
+            locations = mapping.get("locations") or []
+            if not locations:
+                continue
+            location = locations[0]
+            print(
+                f"Frame {frame_index}: {identity.get('contract') or 'Contract'} — "
+                f"{location.get('source')}:{location.get('line')}:{location.get('column')}"
+            )
+        for limitation in source_report.get("limitations") or []:
+            print(f"Note: {limitation}")
+        if source_report.get("evidence_file"):
+            print(f"Saved evidence: {source_report['evidence_file']}")
 
     trace_target = tx.get("to") if isinstance(tx, dict) and is_address(tx.get("to")) else None
     if trace_target:
@@ -7485,7 +8067,7 @@ def _read_state_change_warning(args, config):
 
 
 def _ask_next_commands(item, command_function, examples, config=None):
-    """Build executable next steps that match this ABI entry's mutability."""
+    """Choose one executable next action that matches this ABI entry's mutability."""
     config = config if isinstance(config, dict) else {}
     mutability = str((item or {}).get("stateMutability") or "").lower()
     examples = list(examples or [])
@@ -7503,54 +8085,40 @@ def _ask_next_commands(item, command_function, examples, config=None):
             reason = "Enter the arguments interactively; the function is read-only."
         return [(command, reason)]
 
-    recommendations = [
-        ("lk status", "Verify the selected contract, RPC and sender."),
-    ]
-
     if mutability == "payable":
         actor_name = str(config.get("actor") or "").strip()
         wallets = config.get("wallets") if isinstance(config.get("wallets"), dict) else {}
         if actor_name and actor_name in wallets:
-            recommendations.append((
+            return [(
                 "lk balance " + shlex.quote(actor_name),
                 "Check the sender's ETH balance before a payable call.",
-            ))
-        return recommendations[:2]
+            )]
+        return [("lk status", "Verify the selected contract, RPC and sender before a payable call.")]
 
     if has_examples and mutability == "nonpayable":
         sample_args = " ".join(examples)
         changes_command = "lk changes " + function_ref
         if sample_args:
             changes_command += " " + sample_args
-        recommendations.append((
+        return [(
             changes_command,
             "Inspect the simulated storage changes; this does not broadcast a transaction.",
-        ))
-        send_command = "lk send " + function_ref
-        if sample_args:
-            send_command += " " + sample_args
-        send_command += " --confirm"
-        recommendations.append((
-            send_command,
-            "Submit these values only after reviewing Lowkey's confirmation prompt.",
-        ))
-    else:
-        wizard_command = "lk wizard " + function_ref
-        recommendations.append((
-            wizard_command,
-            "Enter arguments interactively; Lowkey requests confirmation before a state-changing send.",
-        ))
+        )]
 
-    return recommendations[:3]
+    wizard_command = "lk wizard " + function_ref
+    return [(
+        wizard_command,
+        "Enter arguments interactively; Lowkey requests confirmation before a state-changing send.",
+    )]
 
 
 def _print_ask_next_commands(recommendations):
-    """Render a compact, aligned next-step section beneath the ask guide."""
+    """Render the single highest-priority next step beneath the ask guide."""
     if not recommendations:
         return
     print("")
     print(_function_terminal_style("NEXT", "heading"))
-    for command, reason in recommendations:
+    for command, reason in list(recommendations or [])[:1]:
         _function_print_wrapped("  ", command)
         _function_print_wrapped("    ", _function_terminal_style(reason, "muted"))
 
@@ -9327,6 +9895,53 @@ def _print_transaction_gas_context(gas):
 
 
 
+def _preflight_expected_revert_command(config, command, remaining, function_item, actor):
+    """Build a safe, explicit probe assertion from the already parsed send intent."""
+    if not isinstance(function_item, dict) or not actor or len(remaining) < 2:
+        return None
+    # Do not generate a ready-to-run probe that silently drops an explicit
+    # network or sender override from the original send intent.
+    if _preview_option_value(command, "--rpc-url") is not None:
+        return None
+    if _preview_option_value(command, "--from") is not None:
+        return None
+    try:
+        parsed = _cast_call_argument_positions(function_item, remaining[2:])
+        if parsed is None:
+            return None
+        positions, _extras = parsed
+        values = remaining[2:]
+        arguments = [values[position] for position in positions]
+        parts = ["lk", "probe", format_signature(function_item), *arguments, "--actor", str(actor)]
+        attached_value = _preview_option_value(command, "--value")
+        if attached_value is None:
+            attached_value = _preview_option_value(command, "--eth")
+        if attached_value is not None:
+            parts.extend(["--value", str(attached_value)])
+        parts.append("--expect-revert")
+        return shlex.join(parts)
+    except (IndexError, TypeError, ValueError):
+        return None
+
+
+def _print_preflight_revert_outcome(config, command, remaining, function_item, actor, sender_resolved):
+    """Separate transaction-preflight status from an explicit security expectation."""
+    print("SIMULATION RESULT: REVERTED (read-only preflight; no state was saved).")
+    if sender_resolved:
+        print("SECURITY EXPECTATION: NOT ASSERTED — a revert is observed behavior, not a security verdict.")
+        probe_command = _preflight_expected_revert_command(config, command, remaining, function_item, actor)
+        if probe_command:
+            print("NEXT: If this rejection is the intended security outcome, assert it with:")
+            print("  " + probe_command)
+        else:
+            print("NEXT: Select the same network and intended actor, then use lk probe <function> [args...] --expect-revert.")
+    else:
+        print("SECURITY EVIDENCE: INCONCLUSIVE — the intended signing actor was not resolved.")
+        print("NEXT: Supply --from <address> or select a named actor, then preview again.")
+    print("TRANSACTION: NOT BROADCAST.")
+    print("STATE: unchanged on the selected network.")
+
+
 def _print_transaction_preview(config, command, target, function_item, raw_values, actor=None, direct_eth_transfer=False):
     """Render a transaction plan and read-only execution preflight; never signs or broadcasts."""
     contract_name = (
@@ -9517,6 +10132,46 @@ def _print_cast_result_guide(command, output, config=None, target=None):
         return True
 
     return False
+
+
+def _guard_cast_rpc_method(config, rpc_url, method, *, command_name="lk rpc"):
+    """Guard generic JSON-RPC shortcuts; transaction broadcasts must use lk send."""
+    normalized = str(method or "").strip().casefold()
+    if not normalized:
+        return "A JSON-RPC method is required."
+    if normalized in {"eth_sendtransaction", "eth_sendrawtransaction"}:
+        return (
+            f"{command_name}: direct {method} is blocked because it bypasses Lowkey's "
+            "transaction preview and intent-bound confirmation. Use `lk send` instead."
+        )
+    if operation_safety.is_read_only_rpc_method(method):
+        return None
+    if not operation_safety.is_state_changing_rpc_method(method):
+        return (
+            f"{command_name}: RPC method {method!r} is not in Lowkey's read-only allowlist "
+            "or managed-local mutation registry. Unknown method effects are blocked."
+        )
+    root = audit_context.foundry_project_root()
+    owned, identity, reason = operation_safety.require_managed_local_evm(root, rpc_url)
+    if not owned:
+        return (
+            f"{command_name}: RPC mutation {method} blocked. "
+            + str(reason or "Managed local network identity is unknown.")
+            + " No RPC request was submitted."
+        )
+    impact = operation_safety.rpc_method_impact(method)
+    _record_operation_impact(
+        command_name,
+        "admin" if impact["execution_mode"] == "ADMINISTRATIVE_ACTION" else "cleanup-destructive" if impact["execution_mode"] == "DESTRUCTIVE_ACTION" else "local-chain-write",
+        boundary="MANAGED_LOCAL_EVM",
+        mode=impact["execution_mode"],
+        impacts=impact["impact_categories"],
+        risks=impact["risk_attributes"],
+        rpc_url=rpc_url,
+        network=identity,
+        irreversible="POTENTIALLY_IRREVERSIBLE" in impact["risk_attributes"],
+    )
+    return None
 
 
 def run_cast(args,config,capture=False):
@@ -9731,6 +10386,15 @@ def run_cast(args,config,capture=False):
         return effective_rpc(config, explicit_rpc=explicit_rpc, target=target)
 
     active_rpc=command_rpc()
+    if cast_cmd == "rpc" and active_rpc and len(cmd) > 2:
+        rpc_guard_error = _guard_cast_rpc_method(
+            config, active_rpc, str(cmd[2]), command_name="lk rpc",
+        )
+        if rpc_guard_error:
+            return _lowkey_command_error(
+                rpc_guard_error, 2, capture=capture, command=cast_cmd,
+                config=config, target=target,
+            )
     # An interactive send may still show its review and let the user cancel
     # when no network is selected. It must not broadcast: if the user accepts,
     # the RPC requirement is enforced immediately after consent and before any
@@ -9805,6 +10469,62 @@ def run_cast(args,config,capture=False):
     if cast_cmd=="send" and actor_key and "--private-key" not in " ".join(cmd):
         cmd.extend(["--private-key",actor_key])
     safe_cmd=redact_secrets(shlex.join(cmd))
+    send_operation_identity = None
+    send_operation_impact = None
+    send_transaction_intent = None
+    send_intent_error = None
+    send_automatic_parameters = {}
+    if cast_cmd == "send" and active_rpc:
+        try:
+            send_operation_identity = _cast_rpc_network_identity(config, active_rpc)
+            function_signature = (
+                format_signature(function_item) if isinstance(function_item, dict) else
+                (str(remaining[0]) if remaining and "(" in str(remaining[0]) else None)
+            )
+            function_name = str(function_signature or "").split("(", 1)[0].split(".")[-1].casefold()
+            asset_functions = {
+                "transfer", "transferfrom", "safetransfer", "safetransferfrom",
+                "mint", "safemint", "burn", "burnfrom", "withdraw", "withdrawall",
+                "deposit", "borrow", "repay", "liquidate", "liquidation", "claim",
+                "claimreward", "redeem", "stake", "unstake",
+            }
+            authority_functions = {
+                "upgradeTo", "upgradeToAndCall", "changeAdmin", "transferOwnership",
+                "acceptOwnership", "renounceOwnership", "grantRole", "revokeRole",
+                "renounceRole", "setOwner", "setAdmin", "setGuardian", "setImplementation",
+            }
+            normalized_authority = {item.casefold() for item in authority_functions}
+            try:
+                send_value_wei = _send_value_as_wei(cmd)
+            except Exception:
+                send_value_wei = None
+            send_operation_impact = operation_safety.classify_operation(
+                "broadcast",
+                rpc_url=active_rpc,
+                network=send_operation_identity,
+                value_wei=send_value_wei,
+                asset_movement=(send_value_wei is not None and send_value_wei > 0) or function_name in asset_functions,
+                changes_upgrade_authority=function_name in {"upgradeto", "upgradetoandcall", "setimplementation"},
+                changes_ownership_or_roles=function_name in normalized_authority,
+                risk_attributes=(
+                    ["PRIVILEGED", "CHANGES_AUTHORITY"]
+                    if function_name in normalized_authority else []
+                ),
+            )
+            if send_operation_impact.get("requires_typed_external_confirmation") and not capture and not preview:
+                send_automatic_parameters = _pin_cast_automatic_transaction_parameters(
+                    config, cmd, remaining, target, function_item, actor,
+                    active_rpc, direct_eth_transfer=direct_eth_transfer,
+                )
+                send_transaction_intent = _cast_transaction_intent(
+                    config, cmd, remaining, target, function_item, actor,
+                    active_rpc, direct_eth_transfer=direct_eth_transfer,
+                )
+                # The command shown/logged after this point contains the exact
+                # values that the user will be asked to acknowledge.
+                safe_cmd = redact_secrets(shlex.join(cmd))
+        except (ValueError, NetworkError, OSError, TypeError) as error:
+            send_intent_error = redact_secrets(str(error))
     if not capture and verbose:
         print(f"DEBUG: Executing -> {safe_cmd}")
     if cast_cmd == "send" and preview:
@@ -9813,8 +10533,10 @@ def run_cast(args,config,capture=False):
             direct_eth_transfer=direct_eth_transfer,
         )
         if isinstance(preview_status, dict) and preview_status.get("status") == "reverted":
-            if preview_status.get("sender_resolved") is False:
-                print("Preview blocked: the RPC default caller reverted, but Lowkey could not resolve the intended signer. Supply --from <address> and preview again.")
+            _print_preflight_revert_outcome(
+                config, cmd, remaining, function_item, actor,
+                preview_status.get("sender_resolved") is not False,
+            )
             record_status(1)
             return 1
         return 0
@@ -9824,15 +10546,22 @@ def run_cast(args,config,capture=False):
             direct_eth_transfer=direct_eth_transfer,
         )
         if isinstance(preview_status, dict) and preview_status.get("status") == "reverted":
-            if preview_status.get("sender_resolved") is False:
-                print("Send blocked: the RPC default caller reverted, but Lowkey could not resolve the intended signer. Supply --from <address> and preview again.")
-            else:
-                print("Send cancelled automatically: the call reverted for the resolved sender during read-only preflight.")
+            _print_preflight_revert_outcome(
+                config, cmd, remaining, function_item, actor,
+                preview_status.get("sender_resolved") is not False,
+            )
             record_status(1)
             return 1
-        try: answer=input("Send transaction? [y/N] ").strip().lower()
-        except EOFError: answer=""
-        if answer not in {"y","yes"}: print("Transaction cancelled. No transaction was broadcast."); return 0
+        # External/unverified sends have one transaction-intent-bound typed
+        # acknowledgement below. Do not stack a generic yes/no prompt on top.
+        typed_external_required = bool(
+            isinstance(send_operation_impact, dict)
+            and send_operation_impact.get("requires_typed_external_confirmation")
+        )
+        if not typed_external_required:
+            try: answer=input("Send transaction? [y/N] ").strip().lower()
+            except EOFError: answer=""
+            if answer not in {"y","yes"}: print("Transaction cancelled. No transaction was broadcast."); return 0
     if cast_cmd == "send" and not active_rpc:
         return _lowkey_command_error(
             "RPC selection is blocked: no explicit --rpc-url or unambiguous active Lowkey network is available. "
@@ -9858,9 +10587,61 @@ def run_cast(args,config,capture=False):
             return 1
         if isinstance(preflight, dict) and preflight.get("status") == "reverted":
             _print_transaction_gas_context(preflight)
-            print("Send blocked: the read-only preflight detected a revert for the resolved sender.")
+            _print_preflight_revert_outcome(config, cmd, remaining, function_item, actor, True)
             record_status(1)
             return 1
+
+    if cast_cmd == "send" and active_rpc and isinstance(send_operation_impact, dict):
+        if send_operation_impact.get("requires_typed_external_confirmation"):
+            captured_messages = []
+            if send_intent_error:
+                captured_messages.append(
+                    "External broadcast blocked: " + send_intent_error + ". No transaction was submitted."
+                )
+                approved = False
+            else:
+                approved = operation_safety.confirm_external_broadcast(
+                    send_operation_impact,
+                    target=target if is_address(target) else None,
+                    intent=send_transaction_intent,
+                    capture=capture,
+                    output_fn=captured_messages.append,
+                )
+            if not approved:
+                message = "\n".join(captured_messages) or "External broadcast blocked. No transaction was submitted."
+                record_status(1)
+                result = CommandResult(message, 1)
+                if capture:
+                    return result
+                for line in captured_messages:
+                    print(line)
+                return 1
+
+            # Re-read the endpoint identity and rebuild all intent fields after
+            # acknowledgement. A changed RPC/network/sender/destination/value/
+            # calldata/fee/nonce invalidates the confirmation before Cast runs.
+            try:
+                _verify_pinned_cast_automatic_parameters(active_rpc, send_automatic_parameters)
+                actual_intent = _cast_transaction_intent(
+                    config, cmd, remaining, target, function_item, actor,
+                    active_rpc, direct_eth_transfer=direct_eth_transfer,
+                )
+            except (ValueError, NetworkError, OSError, TypeError) as error:
+                message = (
+                    "External broadcast blocked after confirmation: the transaction intent could not be "
+                    "revalidated (" + redact_secrets(str(error)) + "). No transaction was submitted."
+                )
+                return _lowkey_command_error(
+                    message, 1, capture=capture, command=cast_cmd, config=config, target=target,
+                )
+            if not operation_safety.transaction_intent_matches(send_transaction_intent, actual_intent):
+                message = (
+                    "External broadcast blocked: transaction intent changed after confirmation. "
+                    "No transaction was submitted. Preview and confirm the updated transaction again."
+                )
+                return _lowkey_command_error(
+                    message, 1, capture=capture, command=cast_cmd, config=config, target=target,
+                )
 
     send_tx_hash = None
     send_receipt = None
@@ -10670,6 +11451,11 @@ def run_proxy_field(config, field):
         return 1
     if not value:
         print(f"{label}: not resolved")
+        if field == "admin" and details["is_proxy"]:
+            print("This does not establish that the proxy has no upgrade authority.")
+            print("UUPS and other implementation-controlled designs may not use a separate ProxyAdmin address.")
+            print("NEXT: lk proxy audit  (inspect implementation, proxy-context ownership and upgrade-authority evidence)")
+            return 0
         return 1
     print(f"{label}: {apply_labels(value, config)}")
     if field == "admin":
@@ -11086,6 +11872,11 @@ def run_snapshot(config,slots=None):
     if result_code:
         return record_status(result_code)
     payload={"target":config["target"],"rpc":rpc_display(rpc),"block":current_block,"chain":chain,"saved_at":datetime.now().astimezone().isoformat(timespec="seconds"),"slots":state}
+    _record_operation_impact(
+        "lk snapshot save", "filesystem-write",
+        boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+    )
     path=snapshot_path(config,chain); Path(path).write_text(json.dumps(payload,indent=4),encoding="utf-8")
     print(f"Snapshot saved: {path}")
     return 0
@@ -11103,6 +11894,11 @@ def run_diff(config):
     if not changed: print("No changes detected in snapshotted slots.")
 def run_finding(config, note):
     root = audit_context.foundry_project_root()
+    _record_operation_impact(
+        "lk finding", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+        mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+        irreversible=False,
+    )
     paths = workspace_paths(root)
     os.makedirs(paths["root"], exist_ok=True)
     line = f"- [{datetime.now().strftime('%Y-%m-%d %H:%M')}] {note}\n"
@@ -11194,7 +11990,18 @@ def workspace_paths(root=None):
 def run_workspace(config,args,root=None):
     paths=workspace_paths(root); action=args[0] if args else "init"
     if action!="init": print("Usage: lk workspace init"); return
-    for directory in [paths["root"],os.path.join(paths["root"],"abi"),os.path.join(paths["root"],"transactions"),os.path.join(paths["root"],"traces"),os.path.join(paths["root"],"storage"),os.path.join(paths["root"],"findings"),os.path.join(paths["root"],"history"),paths["matrix"]]:
+    directories = [paths["root"],os.path.join(paths["root"],"abi"),os.path.join(paths["root"],"transactions"),os.path.join(paths["root"],"traces"),os.path.join(paths["root"],"storage"),os.path.join(paths["root"],"findings"),os.path.join(paths["root"],"history"),paths["matrix"]]
+    files_to_create = [paths[key] for key in ["notes","todos","findings"]]
+    files_to_create.append(paths["config"])
+    needs_write = any(not os.path.isdir(directory) for directory in directories) or any(
+        not os.path.exists(path) for path in files_to_create
+    )
+    if needs_write:
+        _record_operation_impact(
+            "lk workspace init", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+            mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+        )
+    for directory in directories:
         os.makedirs(directory,exist_ok=True)
     for key in ["notes","todos","findings"]:
         if not os.path.exists(paths[key]): open(paths[key],"w",encoding="utf-8").close()
@@ -11223,8 +12030,15 @@ def run_matrix(config,args):
     action=args[0] if args else "init"
     if action=="init":
         run_workspace(config,["init"])
-        for path,default in [(paths["matrix_actors"],{}),(paths["matrix_states"],{}),(paths["matrix_scenarios"],[])]:
-            if not os.path.exists(path): write_json_file(path,default)
+        defaults = [(paths["matrix_actors"],{}),(paths["matrix_states"],{}),(paths["matrix_scenarios"],[])]
+        missing = [(path, default) for path, default in defaults if not os.path.exists(path)]
+        if missing:
+            _record_operation_impact(
+                "lk matrix init", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+            )
+        for path,default in missing:
+            write_json_file(path,default)
         print("Attacker-state matrix initialized."); return
     if not os.path.exists(paths["matrix_scenarios"]):
         return fail("Error: Run lk matrix init first.")
@@ -11233,6 +12047,10 @@ def run_matrix(config,args):
             return fail("Error: actor address must be a 20-byte hex address.")
         actors=read_json_file(paths["matrix_actors"],{})
         actors[args[1]]={"address":args[2],"label":args[1]}
+        _record_operation_impact(
+            "lk matrix actor", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+            mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+        )
         write_json_file(paths["matrix_actors"],actors)
         print(f"Matrix actor saved: {args[1]}"); return
     if action=="add" and len(args)>=5:
@@ -11249,7 +12067,12 @@ def run_matrix(config,args):
             },
             "created":datetime.now().astimezone().isoformat(timespec="seconds"),
         }
-        scenarios=read_json_file(paths["matrix_scenarios"],[]); scenarios.append(scenario); write_json_file(paths["matrix_scenarios"],scenarios)
+        scenarios=read_json_file(paths["matrix_scenarios"],[]); scenarios.append(scenario)
+        _record_operation_impact(
+            "lk matrix add", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+            mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+        )
+        write_json_file(paths["matrix_scenarios"],scenarios)
         print(f"Scenario saved: {scenario['name']}"); return
     scenarios=read_json_file(paths["matrix_scenarios"],[])
     if action=="list":
@@ -11327,6 +12150,10 @@ def run_note(note):
     if not note:
         print("Usage: lk note \"your note\"")
         return
+    _record_operation_impact(
+        "lk note", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+        mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+    )
     paths = workspace_paths()
     os.makedirs(paths["root"], exist_ok=True)
     with open(paths["notes"], "a") as f:
@@ -11337,6 +12164,10 @@ def run_todo(todo):
     if not todo:
         print("Usage: lk todo \"task to investigate\"")
         return
+    _record_operation_impact(
+        "lk todo", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+        mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+    )
     paths = workspace_paths()
     os.makedirs(paths["root"], exist_ok=True)
     with open(paths["todos"], "a") as f:
@@ -11344,24 +12175,140 @@ def run_todo(todo):
     print("TODO saved.")
 
 def run_session_lifecycle(config, action):
-    paths = workspace_paths()
+    """Manage a project-scoped audit session with journal-backed recovery."""
+    action = str(action or "").strip().lower()
+    if action not in {"start", "resume", "end"}:
+        return fail("Usage: lk session start|resume|end")
+    root = audit_context.foundry_project_root()
+    paths = workspace_paths(root)
+    _record_operation_impact(
+        f"lk session {action}", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+        mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+        irreversible=False,
+    )
+    context = audit_context.load(root)
+    recovery = context.get("_recovery") if isinstance(context.get("_recovery"), dict) else {}
+    if recovery.get("writes_blocked"):
+        return fail(
+            "Audit session operation blocked: project audit evidence is damaged or belongs to another project. "
+            "Original evidence was preserved; inspect `lk context` and recover it before changing session state."
+        )
+    try:
+        current = audit_context.session_state(root)
+    except audit_context.AuditStateIntegrityError as error:
+        return fail(f"Audit session recovery blocked: {error}")
+    snapshot = context.get("session") if isinstance(context.get("session"), dict) else None
+    if current is None and snapshot and snapshot.get("status") == "ACTIVE" and snapshot.get("id"):
+        current = {
+            "id": str(snapshot["id"]),
+            "status": "ACTIVE",
+            "started_at": snapshot.get("started_at"),
+            "last_event_sequence": snapshot.get("last_event_sequence"),
+            "recovered_from_snapshot": True,
+        }
+
     if action == "start":
+        if current and current.get("status") == "ACTIVE":
+            config["session_active"] = True
+            config["session_id"] = current["id"]
+            save_config(config)
+            print(f"Audit session already active: {current['id']}")
+            return 0
+        session_id = str(uuid.uuid4())
+        started_at = datetime.now().astimezone().isoformat(timespec="seconds")
+        try:
+            audit_context.emit(
+                "audit-session-started", root, tool="audit-session", status="active",
+                summary="Audit session started", session_id=session_id,
+                data={"session_id": session_id, "project_root": str(root), "started_at": started_at},
+            )
+        except audit_context.AuditStateIntegrityError as error:
+            return fail(f"Audit session start blocked: {error}")
+        session = {"id": session_id, "status": "ACTIVE", "started_at": started_at, "project_root": str(root)}
+        context = audit_context.load(root)
+        context["session"] = session
+        audit_context.save(context, root)
+        config["session_active"] = True
+        config["session_started"] = started_at
+        config["session_id"] = session_id
+        save_config(config)
         os.makedirs(os.path.dirname(paths["session"]), exist_ok=True)
+        with open(paths["session"], "a", encoding="utf-8") as handle:
+            handle.write(f"\nSESSION START {started_at} ID {session_id}\n")
+        print(f"Audit session started: {session_id}")
+        print(f"Project : {root}")
+        return 0
+
+    if action == "resume":
+        if not current or current.get("status") != "ACTIVE":
+            return fail("No recoverable audit session was found for this project. Start one with `lk session start`.")
+        session_id = str(current["id"])
+        resumed_at = datetime.now().astimezone().isoformat(timespec="seconds")
+        try:
+            audit_context.emit(
+                "audit-session-resumed", root, tool="audit-session", status="active",
+                summary="Saved audit session recovered", session_id=session_id,
+                data={"session_id": session_id, "project_root": str(root), "resumed_at": resumed_at},
+            )
+        except audit_context.AuditStateIntegrityError as error:
+            return fail(f"Audit session resume blocked: {error}")
+        context = audit_context.load(root)
+        context["session"] = {
+            "id": session_id,
+            "status": "ACTIVE",
+            "started_at": current.get("started_at") or (snapshot or {}).get("started_at"),
+            "resumed_at": resumed_at,
+            "project_root": str(root),
+            "recovered_after_restart": True,
+        }
+        audit_context.save(context, root)
         config["session_active"] = True
-        config["session_started"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        config["session_id"] = session_id
         save_config(config)
-        with open(paths["session"], "a") as f:
-            f.write(f"\nSESSION START {config['session_started']}\n")
-        print("Audit session started.")
-    elif action == "resume":
-        config["session_active"] = True
-        save_config(config)
-        print(f"Audit session resumed: {paths['root']}")
-    else:
-        print("Usage: lk session start|resume")
+        os.makedirs(os.path.dirname(paths["session"]), exist_ok=True)
+        with open(paths["session"], "a", encoding="utf-8") as handle:
+            handle.write(f"SESSION RESUME {resumed_at} ID {session_id}\n")
+        print(f"Audit session resumed: {session_id}")
+        print("Evidence and findings remain scoped to this project and session.")
+        return 0
+
+    if not current or current.get("status") != "ACTIVE":
+        return fail("No active audit session exists for this project.")
+    session_id = str(current["id"])
+    ended_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    try:
+        audit_context.emit(
+            "audit-session-ended", root, tool="audit-session", status="ended",
+            summary="Audit session ended", session_id=session_id,
+            data={"session_id": session_id, "project_root": str(root), "ended_at": ended_at},
+        )
+    except audit_context.AuditStateIntegrityError as error:
+        return fail(f"Audit session end blocked: {error}")
+    context = audit_context.load(root)
+    context["session"] = {
+        "id": session_id,
+        "status": "ENDED",
+        "started_at": current.get("started_at") or (snapshot or {}).get("started_at"),
+        "ended_at": ended_at,
+        "project_root": str(root),
+    }
+    audit_context.save(context, root)
+    config["session_active"] = False
+    config.pop("session_id", None)
+    save_config(config)
+    os.makedirs(os.path.dirname(paths["session"]), exist_ok=True)
+    with open(paths["session"], "a", encoding="utf-8") as handle:
+        handle.write(f"SESSION END {ended_at} ID {session_id}\n")
+    print(f"Audit session ended: {session_id}")
+    return 0
+
 
 def run_export(config):
     root = audit_context.foundry_project_root()
+    _record_operation_impact(
+        "lk export", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+        mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+    )
     paths=workspace_paths(root)
     export_dir=os.path.join(str(root),"audit-report")
     os.makedirs(export_dir,exist_ok=True)
@@ -12107,6 +13054,11 @@ contract Exploit_Reproduction is Test {{
 }}
 '''
     root = audit_context.foundry_project_root()
+    _record_operation_impact(
+        "lk test-gen", "filesystem-write",
+        boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+    )
     test_dir = Path(root) / "test"
     test_dir.mkdir(parents=True, exist_ok=True)
     filename=str(test_dir / f"Exploit_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.t.sol")
@@ -12116,20 +13068,41 @@ contract Exploit_Reproduction is Test {{
     audit_context.record_tool("generator",root,status="completed",summary="exploit reproduction generated",data={"mode":"test-gen","output":filename,"function":func,"target":target})
 def run_checklist(config,action=None,item=None):
     root = audit_context.foundry_project_root()
-    path = os.path.join(workspace_paths(root)["root"], "CHECKLIST.md")
+    paths = workspace_paths(root)
+    path = os.path.join(paths["root"], "CHECKLIST.md")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    if not os.path.exists(path):
-        Path(path).write_text("\n".join(f"- [ ] {x}" for x in AUDIT_CHECKLIST)+"\n", encoding="utf-8")
-    lines=Path(path).read_text(encoding="utf-8").splitlines(True)
     if action=="reset":
+        _record_operation_impact(
+            "lk checklist reset", "filesystem-write",
+            boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+            impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+        )
         Path(path).write_text("\n".join(f"- [ ] {x}" for x in AUDIT_CHECKLIST)+"\n", encoding="utf-8")
         print("Checklist reset.")
         return
+    checklist_exists = os.path.exists(path)
+    if not checklist_exists:
+        _record_operation_impact(
+            "lk checklist initialize", "filesystem-write",
+            boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+            impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+        )
+        Path(path).write_text(
+            "\n".join(f"- [ ] {x}" for x in AUDIT_CHECKLIST) + "\n",
+            encoding="utf-8",
+        )
+        checklist_exists = True
+    lines = Path(path).read_text(encoding="utf-8").splitlines(True)
     if action=="done" and item:
         q=item.lower()
         for i,line in enumerate(lines):
             if q in line.lower() and "[ ]" in line:
                 lines[i]=line.replace("[ ]","[x]",1)
+                _record_operation_impact(
+                    "lk checklist done", "filesystem-write",
+                    boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+                    impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+                )
                 Path(path).write_text("".join(lines),encoding="utf-8")
                 print(f"Marked complete: {line.strip()[6:]}")
                 return
@@ -12436,6 +13409,10 @@ def _select_project_target(config, entry, root):
         else:
             print("Runtime check: UNVERIFIED (RPC did not provide authoritative bytecode state).")
 
+    _record_operation_impact(
+        "lk target select", "target-config", boundary="LOCAL_FILESYSTEM",
+        mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+    )
     contract = entry.get("contract") or entry.get("name") or "target"
     artifact = entry.get("artifact")
     if not artifact:
@@ -13868,7 +14845,7 @@ def _materialize_fixture_state(root, rpc, state_path, target_contract, target_hi
         parsed_accounts += 1
         code = str(account.get("code") or "0x")
         if code.startswith("0x") and len(code) > 2:
-            ok, detail = rpc_json_ok(rpc, "anvil_setCode", [address, code])
+            ok, detail = rpc_json_ok(rpc, "anvil_setCode", [address, code], project_root=root)
             if not ok:
                 return None, f"anvil_setCode failed for {address}: {detail}"
             code_map[address.lower()] = code
@@ -13877,7 +14854,8 @@ def _materialize_fixture_state(root, rpc, state_path, target_contract, target_hi
         balance = account.get("balance")
         if balance is not None:
             ok, detail = rpc_json_ok(
-                rpc, "anvil_setBalance", [address, _fixture_hex_quantity(balance)]
+                rpc, "anvil_setBalance", [address, _fixture_hex_quantity(balance)],
+                project_root=root,
             )
             if not ok:
                 return None, f"anvil_setBalance failed for {address}: {detail}"
@@ -13886,7 +14864,8 @@ def _materialize_fixture_state(root, rpc, state_path, target_contract, target_hi
         nonce = account.get("nonce")
         if nonce is not None:
             ok, detail = rpc_json_ok(
-                rpc, "anvil_setNonce", [address, _fixture_hex_quantity(nonce)]
+                rpc, "anvil_setNonce", [address, _fixture_hex_quantity(nonce)],
+                project_root=root,
             )
             if not ok:
                 return None, f"anvil_setNonce failed for {address}: {detail}"
@@ -13898,7 +14877,8 @@ def _materialize_fixture_state(root, rpc, state_path, target_contract, target_hi
                 if not str(slot).startswith("0x") or not str(value).startswith("0x"):
                     continue
                 ok, detail = rpc_json_ok(
-                    rpc, "anvil_setStorageAt", [address, slot, value]
+                    rpc, "anvil_setStorageAt", [address, slot, value],
+                    project_root=root,
                 )
                 if not ok:
                     return None, f"anvil_setStorageAt failed for {address} slot {slot}: {detail}"
@@ -14723,6 +15703,16 @@ def _ensure_fixture_context_anvil(config, root, current_rpc, context):
 
 def run_test_fixture_lab(config, root, fixture, rpc, accounts, key, requested=None):
     """Run a project-owned Foundry setup/test path and materialize its full state."""
+    _record_operation_impact(
+        "lk lab execute project fixture and materialize local state",
+        "local-fixture-execution",
+        boundary="MANAGED_LOCAL_EVM",
+        mode="LOCAL_STATE_CHANGE",
+        impacts=["BLOCKCHAIN_STATE_MUTATION", "FILESYSTEM_MUTATION"],
+        risks=["PRIVILEGED"],
+        irreversible=False,
+        rpc_url=rpc,
+    )
     safe_name = re.sub(r"[^A-Za-z0-9_]", "_", str(fixture["contract"]))
     state_path = _fixture_state_files(root, safe_name)
     # Never reuse an old state export if this fixture skips or omits dumpState.
@@ -16168,6 +17158,567 @@ def _project_network_manager(root):
     return NetworkManager(root, tool_path("anvil") or "anvil")
 
 
+def _cast_rpc_network_identity(config, rpc_url):
+    """Identify the selected RPC by chain + genesis + exact managed process session."""
+    chain_raw = rpc_json(rpc_url, "eth_chainId", [])
+    chain_id = _hex_to_int(chain_raw)
+    genesis = rpc_json(rpc_url, "eth_getBlockByNumber", ["0x0", False])
+    genesis_hash = genesis.get("hash") if isinstance(genesis, dict) else None
+    managed = None
+    try:
+        root = audit_context.foundry_project_root()
+        if root:
+            manager = _project_network_manager(root)
+            for record in manager.list():
+                record_rpc = str(record.get("rpc") or "").rstrip("/").lower()
+                if record_rpc != str(rpc_url or "").rstrip("/").lower():
+                    continue
+                verified = manager.status(str(record.get("name") or ""))
+                if (
+                    isinstance(verified, dict)
+                    and verified.get("process_owned") is True
+                    and verified.get("rpc_healthy") is True
+                    and verified.get("identity_block_matches") is True
+                ):
+                    managed = verified
+                    break
+    except (NetworkError, OSError, ValueError, TypeError):
+        managed = None
+    identity = operation_safety.identify_network(
+        rpc_url,
+        chain_id=chain_id,
+        genesis_hash=genesis_hash,
+        managed_session=managed,
+    )
+    return identity
+
+
+def _record_operation_impact(
+    command: str,
+    operation: str,
+    *,
+    boundary: str,
+    mode: str,
+    impacts: list[str] | tuple[str, ...],
+    risks: list[str] | tuple[str, ...] = (),
+    rpc_url: str | None = None,
+    network: dict | None = None,
+    irreversible: bool | None = None,
+    status: str = "classified",
+    required: bool = False,
+    project_root: str | Path | None = None,
+) -> dict:
+    """Persist a structured impact classification for explicit stateful CLI actions."""
+    impact = operation_safety.classify_operation(
+        operation,
+        rpc_url=rpc_url,
+        network=network,
+        execution_boundary=boundary,
+        execution_mode=mode,
+        impact_categories=impacts,
+        risk_attributes=risks,
+        irreversible=irreversible,
+    )
+    try:
+        root = (
+            Path(project_root).expanduser().resolve()
+            if project_root is not None
+            else audit_context.foundry_project_root()
+        )
+    except Exception:
+        root = None
+    try:
+        audit_context.emit(
+            "operation-impact",
+            root,
+            tool="operation-safety",
+            status=str(status or "classified"),
+            summary=str(command),
+            data={"command": str(command), **impact},
+        )
+    except Exception as error:
+        if required:
+            raise RuntimeError(
+                "The operation-impact journal refused this state-changing operation; "
+                "the operation was not sent."
+            ) from error
+        # Legacy informational classification remains best-effort. Callers at
+        # a mutation boundary opt into required=True and fail closed.
+        pass
+    return impact
+
+
+def _cast_transaction_sender(command, actor=None):
+    sender = _preview_option_value(command, "--from")
+    if not is_address(sender) and actor:
+        try:
+            sender = actor_address(load_config(), actor)
+        except Exception:
+            sender = None
+    if not is_address(sender):
+        private_key = _preview_option_value(command, "--private-key")
+        if private_key:
+            try:
+                code, output, _error = cast_output(
+                    ["cast", "wallet", "address", "--private-key", private_key], timeout=5,
+                )
+                matches = re.findall(r"0x[0-9a-fA-F]{40}", str(output or ""))
+                if code == 0 and matches:
+                    sender = matches[-1]
+            except Exception:
+                sender = None
+    return sender if is_address(sender) else None
+
+
+def _cast_rpc_result_required(rpc_url: str, method: str, params=None):
+    """Read one JSON-RPC result or fail closed with a redacted diagnostic."""
+    response = _rpc_json_response(rpc_url, method, params or [], timeout=3.0)
+    if not isinstance(response, dict):
+        raise ValueError(f"{method} returned no usable JSON-RPC response")
+    if response.get("transport_error"):
+        raise ValueError(f"{method} transport failed: {redact_secrets(str(response['transport_error']))}")
+    error = response.get("error")
+    if error is not None:
+        detail = error.get("message") if isinstance(error, dict) else str(error)
+        raise ValueError(f"{method} was rejected by the RPC: {redact_secrets(str(detail or 'RPC error'))}")
+    if "result" not in response:
+        raise ValueError(f"{method} response did not contain a result")
+    return response["result"]
+
+
+def _cast_option_present(command, option: str) -> bool:
+    return any(
+        str(token) == option or str(token).startswith(option + "=")
+        for token in (command or [])
+    )
+
+
+def _cast_replace_option(command, old_option: str, new_option: str) -> None:
+    """Normalize supported Lowkey fee/gas aliases to Cast's documented flags."""
+    for index, token in enumerate(list(command or [])):
+        value = str(token)
+        if value == old_option:
+            command[index] = new_option
+        elif value.startswith(old_option + "="):
+            command[index] = new_option + value[len(old_option):]
+
+
+def _cast_sender_for_intent(config, command, actor):
+    """Resolve the exact raw-key/actor signer; reject signer modes we cannot bind."""
+    # Cast exposes short aliases for sender selection and several hardware/
+    # interactive signer modes. Normalize -f and block the unresolved modes
+    # under both their short and long spellings.
+    _cast_replace_option(command, "-f", "--from")
+    unsupported_signer_flags = {
+        "--account", "--keystore", "--mnemonic", "--mnemonic-passphrase",
+        "--mnemonic-derivation-path", "--mnemonic-index", "--mnemonic-path",
+        "--ledger", "--trezor", "--interactive", "-l", "-t", "-i",
+    }
+    present = sorted(
+        flag for flag in unsupported_signer_flags
+        if _cast_option_present(command, flag)
+    )
+    if present:
+        raise ValueError(
+            "external transaction intent cannot safely bind this Cast signer mode: "
+            + ", ".join(present)
+            + ". Use a named Lowkey actor or explicit --private-key instead."
+        )
+
+    explicit_private_key = _preview_option_value(command, "--private-key")
+    ambient_signer_names = (
+        "ETH_MNEMONIC", "ETH_KEYSTORE", "ETH_KEYSTORE_ACCOUNT",
+    )
+    ambient_signers = [
+        name for name in ambient_signer_names
+        if os.environ.get(name)
+    ]
+    if os.environ.get("ETH_PRIVATE_KEY"):
+        ambient_signers.append("ETH_PRIVATE_KEY")
+    if ambient_signers:
+        raise ValueError(
+            "ambient Cast signer environment variables are not covered by this transaction intent: "
+            + ", ".join(sorted(ambient_signers))
+            + ". Select a named Lowkey actor or pass an explicit --private-key."
+        )
+
+    explicit_sender = _preview_option_value(command, "--from")
+    if explicit_sender and not is_address(explicit_sender):
+        raise ValueError("--from is not a valid signing address")
+
+    actor_sender = None
+    if actor:
+        try:
+            actor_sender = actor_address(config, actor)
+        except Exception:
+            actor_sender = None
+    if actor_sender and not is_address(actor_sender):
+        actor_sender = None
+
+    key_sender = None
+    if explicit_private_key:
+        try:
+            code, output, error = cast_output(
+                ["cast", "wallet", "address", "--private-key", explicit_private_key],
+                timeout=5,
+            )
+            matches = re.findall(r"0x[0-9a-fA-F]{40}", str(output or ""))
+            if code == 0 and matches:
+                key_sender = matches[-1]
+            else:
+                raise ValueError(
+                    "the supplied private key could not be resolved to its signing address"
+                    + (f": {redact_secrets(str(error))}" if error else "")
+                )
+        except ValueError:
+            raise
+        except Exception as error:
+            raise ValueError(
+                "the supplied private key could not be resolved to its signing address"
+            ) from error
+
+    claimed = explicit_sender or actor_sender
+    if key_sender and claimed and str(key_sender).lower() != str(claimed).lower():
+        raise ValueError(
+            "the explicit/selected sender does not match the address derived from the signing private key"
+        )
+    sender = key_sender or claimed
+    if not is_address(sender):
+        raise ValueError(
+            "the signing address could not be resolved; select a named Lowkey actor "
+            "or supply --from <address> with a supported signer"
+        )
+    return str(sender)
+
+
+def _cast_fee_wei(raw_value, label: str) -> int:
+    parsed = _send_value_as_wei(["--value", str(raw_value)])
+    if parsed is None or parsed < 0:
+        raise ValueError(f"{label} is not a valid wei/gwei/ether fee value")
+    return int(parsed)
+
+
+def _pin_cast_automatic_transaction_parameters(
+    config,
+    command,
+    remaining,
+    target,
+    function_item,
+    actor,
+    rpc_url,
+    *,
+    direct_eth_transfer=False,
+):
+    """Resolve Cast's automatic gas, EVM fee and nonce choices before confirmation.
+
+    Resolved values are appended as explicit Cast flags, then become part of the
+    canonical transaction-intent digest. Unknown fee RPC support blocks the send
+    rather than allowing Cast to choose different values after acknowledgement.
+    """
+    if not isinstance(command, list):
+        raise ValueError("the Cast command is not mutable; automatic transaction parameters cannot be pinned")
+
+    # Normalize supported aliases to the canonical flags documented by Cast.
+    _cast_replace_option(command, "--gas", "--gas-limit")
+    _cast_replace_option(command, "--max-fee-per-gas", "--gas-price")
+    _cast_replace_option(command, "--max-priority-fee-per-gas", "--priority-gas-price")
+
+    lowered = [str(token).lower() for token in command]
+    if any(token.startswith("--tempo.") for token in lowered):
+        raise ValueError(
+            "Tempo-specific fee/nonce resolution is not supported by this EVM send guard; "
+            "use a separately reviewed explicit Tempo transaction workflow"
+        )
+    if any(token in {"--blob", "--eip4844", "--blob-transaction"} for token in lowered):
+        raise ValueError(
+            "blob transaction sidecar/fee parameters are not yet covered by the complete external intent guard; "
+            "no transaction was submitted"
+        )
+
+    sender = _cast_sender_for_intent(config, command, actor)
+    # Make the signing account explicit in the Cast command. This prevents a
+    # process-level ETH_FROM or RPC default account from changing the reviewed sender.
+    if not _cast_option_present(command, "--from"):
+        command.extend(["--from", sender])
+    automatic: dict[str, object] = {"sender": sender}
+
+    explicit_gas = _preview_option_value(command, "--gas-limit")
+    gas_multiplier_raw = _preview_option_value(command, "--gas-estimate-multiplier")
+    gas_multiplier = 120
+    if gas_multiplier_raw is not None:
+        parsed_multiplier = _hex_to_int(gas_multiplier_raw)
+        if parsed_multiplier is None or not 100 <= parsed_multiplier <= 500:
+            raise ValueError(
+                "--gas-estimate-multiplier must be a whole-number percentage between 100 and 500"
+            )
+        gas_multiplier = parsed_multiplier
+        # Lowkey has applied the multiplier to the explicit gas limit below.
+        # Remove Cast's multiplier option so it cannot re-adjust that pinned
+        # limit after the transaction has been confirmed.
+        cleaned_command = []
+        index = 0
+        while index < len(command):
+            token = str(command[index])
+            if token == "--gas-estimate-multiplier":
+                index += 2
+                continue
+            if token.startswith("--gas-estimate-multiplier="):
+                index += 1
+                continue
+            cleaned_command.append(command[index])
+            index += 1
+        command[:] = cleaned_command
+        automatic["gas_estimate_multiplier"] = gas_multiplier
+        if explicit_gas is not None:
+            raise ValueError(
+                "--gas-limit and --gas-estimate-multiplier cannot be combined; "
+                "supply the exact gas limit or let Lowkey estimate and pin it"
+            )
+
+    # Pin the pending nonce before the user confirms. It is checked again after
+    # confirmation so another wallet process cannot silently consume it.
+    if not _cast_option_present(command, "--nonce"):
+        pending_nonce_raw = _cast_rpc_result_required(
+            rpc_url, "eth_getTransactionCount", [sender, "pending"]
+        )
+        pending_nonce = _hex_to_int(pending_nonce_raw)
+        if pending_nonce is None or pending_nonce < 0:
+            raise ValueError("RPC returned an invalid pending transaction nonce")
+        command.extend(["--nonce", str(pending_nonce)])
+        automatic["nonce"] = pending_nonce
+
+    if explicit_gas is None:
+        gas_preview = _transaction_preview_gas(
+            config, command, target, function_item,
+            remaining[1:] if remaining else [], actor,
+            direct_eth_transfer=direct_eth_transfer,
+        )
+        if not isinstance(gas_preview, dict) or not gas_preview.get("available"):
+            reason = gas_preview.get("reason") if isinstance(gas_preview, dict) else None
+            raise ValueError(
+                "gas limit could not be pinned from a successful read-only estimate"
+                + (f": {reason}" if reason else "")
+            )
+        estimate = _hex_to_int(gas_preview.get("gas_estimate"))
+        if estimate is None or estimate <= 0:
+            raise ValueError("RPC returned an invalid gas estimate; transaction was not prepared for confirmation")
+        automatic["gas_estimate"] = estimate
+        latest_for_gas = _cast_rpc_result_required(
+            rpc_url, "eth_getBlockByNumber", ["latest", False]
+        )
+        if not isinstance(latest_for_gas, dict):
+            raise ValueError("latest block response is unavailable; gas limit cannot be safely bounded")
+        block_limit = _hex_to_int(latest_for_gas.get("gasLimit"))
+        gas_limit = (estimate * gas_multiplier + 99) // 100
+        if block_limit is not None and block_limit > 0:
+            gas_limit = min(gas_limit, block_limit)
+        if gas_limit < estimate:
+            raise ValueError("estimated gas exceeds the latest block gas limit; transaction cannot be safely bounded")
+        command.extend(["--gas-limit", str(gas_limit)])
+        automatic["gas_limit"] = gas_limit
+        automatic["gas_block_number"] = _hex_to_int(latest_for_gas.get("number"))
+
+    explicit_fee_raw = _preview_option_value(command, "--gas-price")
+    explicit_priority_raw = _preview_option_value(command, "--priority-gas-price")
+    legacy = "--legacy" in command
+
+    # A latest block distinguishes EIP-1559 fee markets from legacy networks.
+    # Query it when either fee component must be resolved or validated.
+    needs_fee_market = not legacy
+    latest_fee_block = None
+    base_fee = None
+    if needs_fee_market:
+        latest_fee_block = _cast_rpc_result_required(
+            rpc_url, "eth_getBlockByNumber", ["latest", False]
+        )
+        if not isinstance(latest_fee_block, dict):
+            raise ValueError("latest block response is unavailable; fee market cannot be identified")
+        base_fee = _hex_to_int(latest_fee_block.get("baseFeePerGas"))
+
+    if base_fee is not None and not legacy:
+        if explicit_priority_raw is None:
+            priority_raw = _cast_rpc_result_required(
+                rpc_url, "eth_maxPriorityFeePerGas", []
+            )
+            priority_fee = _hex_to_int(priority_raw)
+            if priority_fee is None or priority_fee < 0:
+                raise ValueError("RPC returned an invalid EIP-1559 priority fee")
+            command.extend(["--priority-gas-price", f"{priority_fee}wei"])
+            automatic["priority_fee_per_gas"] = priority_fee
+        else:
+            priority_fee = _cast_fee_wei(explicit_priority_raw, "priority fee")
+
+        if explicit_fee_raw is None:
+            max_fee = base_fee * 2 + priority_fee
+            command.extend(["--gas-price", f"{max_fee}wei"])
+            automatic["max_fee_per_gas"] = max_fee
+        else:
+            max_fee = _cast_fee_wei(explicit_fee_raw, "maximum fee")
+        if max_fee < base_fee + priority_fee:
+            raise ValueError(
+                "maximum fee is below the current base fee plus priority fee; "
+                "increase --gas-price or reduce --priority-gas-price before confirming"
+            )
+        automatic["fee_market"] = "EIP1559"
+        automatic["base_fee_per_gas"] = base_fee
+        automatic["priority_fee_per_gas"] = priority_fee
+        automatic["max_fee_per_gas"] = max_fee
+    else:
+        if explicit_priority_raw is not None:
+            raise ValueError(
+                "priority fee was supplied but the RPC does not expose an EIP-1559 base fee; "
+                "remove --priority-gas-price or use an EIP-1559 network"
+            )
+        if not legacy:
+            # Bind the transaction type too. Do not let Cast infer it again
+            # after the user has acknowledged the intent.
+            command.append("--legacy")
+            automatic["legacy"] = True
+            legacy = True
+        if explicit_fee_raw is None:
+            gas_price_raw = _cast_rpc_result_required(rpc_url, "eth_gasPrice", [])
+            gas_price = _hex_to_int(gas_price_raw)
+            if gas_price is None or gas_price <= 0:
+                raise ValueError("RPC returned an invalid legacy gas price")
+            command.extend(["--gas-price", f"{gas_price}wei"])
+            automatic["gas_price"] = gas_price
+        else:
+            automatic["gas_price"] = _cast_fee_wei(explicit_fee_raw, "gas price")
+        automatic["fee_market"] = "LEGACY"
+
+    return automatic
+
+
+def _verify_pinned_cast_automatic_parameters(rpc_url: str, automatic: dict) -> None:
+    """Recheck mutable chain inputs after typed acknowledgement and before Cast."""
+    if not isinstance(automatic, dict):
+        return
+    if automatic.get("nonce") is not None:
+        current_nonce_raw = _cast_rpc_result_required(
+            rpc_url, "eth_getTransactionCount",
+            [str(automatic.get("sender") or ""), "pending"],
+        )
+        current_nonce = _hex_to_int(current_nonce_raw)
+        if current_nonce != automatic.get("nonce"):
+            raise ValueError(
+                f"pending nonce changed after confirmation (confirmed {automatic.get('nonce')}, "
+                f"current {current_nonce}); review and confirm the new transaction"
+            )
+
+    if automatic.get("fee_market") == "EIP1559":
+        latest = _cast_rpc_result_required(
+            rpc_url, "eth_getBlockByNumber", ["latest", False]
+        )
+        if not isinstance(latest, dict):
+            raise ValueError("latest block is unavailable after confirmation")
+        current_base_fee = _hex_to_int(latest.get("baseFeePerGas"))
+        max_fee = _hex_to_int(automatic.get("max_fee_per_gas"))
+        priority_fee = _hex_to_int(automatic.get("priority_fee_per_gas"))
+        if current_base_fee is None or max_fee is None or priority_fee is None:
+            raise ValueError("EIP-1559 fee inputs could not be revalidated after confirmation")
+        if max_fee < current_base_fee + priority_fee:
+            raise ValueError(
+                "current base fee rose above the confirmed maximum fee; "
+                "review and confirm the updated transaction fee"
+            )
+
+    if automatic.get("gas_limit") is not None:
+        latest = _cast_rpc_result_required(
+            rpc_url, "eth_getBlockByNumber", ["latest", False]
+        )
+        if isinstance(latest, dict):
+            current_block_limit = _hex_to_int(latest.get("gasLimit"))
+            pinned_limit = _hex_to_int(automatic.get("gas_limit"))
+            if current_block_limit is not None and pinned_limit is not None and pinned_limit > current_block_limit:
+                raise ValueError(
+                    "latest block gas limit fell below the confirmed transaction gas limit; "
+                    "review and confirm the updated transaction"
+                )
+
+
+def _cast_transaction_intent(
+    config, command, remaining, target, function_item, actor, rpc_url,
+    direct_eth_transfer=False,
+):
+    """Build the exact send intent used for confirmation and re-check before Cast."""
+    network = _cast_rpc_network_identity(config, rpc_url)
+    sender = _cast_sender_for_intent(config, command, actor)
+    if not is_address(target):
+        raise ValueError("the destination address could not be resolved")
+    value_wei = _send_value_as_wei(command)
+    if value_wei is None:
+        raise ValueError("transaction value could not be normalized to wei")
+
+    signature = format_signature(function_item) if isinstance(function_item, dict) else None
+    calldata = None
+    if direct_eth_transfer:
+        calldata = "0x"
+    elif isinstance(function_item, dict):
+        rows = _preview_argument_rows(config, function_item, remaining[1:])
+        inputs = function_item.get("inputs") or []
+        if len(rows) != len(inputs):
+            raise ValueError("function arguments could not be matched to the current ABI")
+        code, output, error = cast_output([
+            "cast", "calldata", signature, *[row[4] for row in rows],
+        ])
+        candidate = str(output or "").strip()
+        if code != 0 or not re.fullmatch(r"0x(?:[0-9a-fA-F]{2})*", candidate):
+            raise ValueError(redact_secrets(str(error or output or "calldata encoding failed")))
+        calldata = candidate
+    elif remaining and re.fullmatch(r"0x(?:[0-9a-fA-F]{2})*", str(remaining[0]).strip()):
+        calldata = str(remaining[0]).strip()
+    elif remaining and "(" in str(remaining[0]) and ")" in str(remaining[0]):
+        code, output, error = cast_output(["cast", "calldata", str(remaining[0]), *[str(x) for x in remaining[1:]]])
+        candidate = str(output or "").strip()
+        if code != 0 or not re.fullmatch(r"0x(?:[0-9a-fA-F]{2})*", candidate):
+            raise ValueError(redact_secrets(str(error or output or "calldata encoding failed")))
+        calldata = candidate
+        signature = str(remaining[0])
+    else:
+        raise ValueError("the actual calldata could not be resolved; external send is blocked")
+
+    options = {}
+    for option in (
+        "--gas", "--gas-limit", "--gas-price", "--max-fee-per-gas",
+        "--priority-gas-price", "--max-priority-fee-per-gas", "--nonce",
+        "--chain", "--access-list", "--blob-gas-price",
+    ):
+        value = _preview_option_value(command, option)
+        if value is not None:
+            options[option.lstrip("-").replace("-", "_")] = value
+    options["legacy"] = "--legacy" in command
+    options["async"] = "--async" in command
+    options["unlocked"] = "--unlocked" in command
+
+    safe_arguments = []
+    skip_next = False
+    for token in command[3:]:
+        value = str(token)
+        if skip_next:
+            skip_next = False
+            continue
+        if value in {"--private-key", "--rpc-url"}:
+            safe_arguments.append(value + "=<BOUND>")
+            skip_next = True
+            continue
+        if value.startswith("--private-key=") or value.startswith("--rpc-url="):
+            safe_arguments.append(value.split("=", 1)[0] + "=<BOUND>")
+            continue
+        safe_arguments.append(value)
+
+    return operation_safety.build_transaction_intent(
+        network_identity=network,
+        sender=sender,
+        destination=target,
+        value_wei=value_wei,
+        calldata=calldata,
+        function_signature=signature,
+        operation_type="DIRECT_ETH_TRANSFER" if direct_eth_transfer else "CONTRACT_SEND",
+        execution_parameters=options,
+        additional_arguments=safe_arguments,
+    )
+
+
 def _restore_anvil_compatibility_fields(manager, state):
     """Point legacy single-network readers at a verified remaining session only."""
     active_id = state.get("active_session_id")
@@ -16197,6 +17748,22 @@ def stop_project_anvil(root):
     state = read_project_anvil_state(root) or {}
     fixture_id = state.get("fixture_session_id")
     if fixture_id:
+        fixture_session = manager.get_by_id(str(fixture_id))
+        owned, network_identity, ownership_error = operation_safety.require_managed_local_evm(
+            root, fixture_session.get("rpc") if isinstance(fixture_session, dict) else None
+        )
+        if not owned:
+            return fail(
+                "Fixture Anvil stop blocked: " + str(ownership_error or "managed session identity is unknown") +
+                ". No process was signalled."
+            )
+        _record_operation_impact(
+            "lk lab stop fixture network", "cleanup-destructive",
+            boundary="LOCAL_PROCESS", mode="DESTRUCTIVE_ACTION",
+            impacts=["CONFIGURATION_MUTATION", "FILESYSTEM_MUTATION"],
+            risks=["PRIVILEGED", "POTENTIALLY_IRREVERSIBLE"],
+            rpc_url=fixture_session.get("rpc"), network=network_identity, irreversible=True,
+        )
         try:
             stopped = manager.stop_session(str(fixture_id))
         except NetworkError as exc:
@@ -16224,6 +17791,21 @@ def stop_project_anvil(root):
             return 2
         print("Project Anvil: no selected Lowkey-managed network.")
         return 0
+    owned, network_identity, ownership_error = operation_safety.require_managed_local_evm(
+        root, selected.get("rpc")
+    )
+    if not owned:
+        return fail(
+            "Managed Anvil stop blocked: " + str(ownership_error or "managed session identity is unknown") +
+            ". No process was signalled."
+        )
+    _record_operation_impact(
+        "lk lab stop network", "cleanup-destructive",
+        boundary="LOCAL_PROCESS", mode="DESTRUCTIVE_ACTION",
+        impacts=["CONFIGURATION_MUTATION", "FILESYSTEM_MUTATION"],
+        risks=["PRIVILEGED", "POTENTIALLY_IRREVERSIBLE"],
+        rpc_url=selected.get("rpc"), network=network_identity, irreversible=True,
+    )
     try:
         stopped = manager.stop(str(selected.get("name")))
     except NetworkError as exc:
@@ -16276,6 +17858,12 @@ def ensure_project_anvil(config, root):
             unmanaged = detect_anvil_rpc()
             if unmanaged:
                 return unmanaged
+        _record_operation_impact(
+            "lk lab start managed Anvil", "filesystem-write",
+            boundary="LOCAL_PROCESS", mode="LOCAL_STATE_CHANGE",
+            impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+            risks=[], irreversible=False,
+        )
         session = manager.create(name)
         info = detect_anvil_rpc(session["rpc"])
         if not info:
@@ -16607,6 +18195,10 @@ def run_projects(config, args):
     if args:
         selector = str(args[0]).strip()
         if selector.lower() == "reset":
+            _record_operation_impact(
+                "lk projects reset", "workspace-config", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+            )
             clear_workspace_selection(root)
             print(f"Active project cleared for {root}")
             return 0
@@ -16640,6 +18232,10 @@ def run_projects(config, args):
         if selected is None:
             return fail(f"Error: no workspace project matched '{selector}'.")
 
+        _record_operation_impact(
+            "lk projects select", "workspace-config", boundary="LOCAL_FILESYSTEM",
+            mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+        )
         if not set_workspace_selection(root, selected["root"]):
             return fail("Error: could not save the active project selection.")
 
@@ -16670,7 +18266,12 @@ def run_projects(config, args):
 
 
 def run_clone(config, args):
-    """Clone with the cache-aware engine, then perform full Lowkey onboarding."""
+    """Clone and identify a repository without executing code from that repository.
+
+    Build/test/audit/deployment are separate explicit user actions. A repository
+    may contain executable build configuration, plugins, scripts and hooks; a
+    network clone is not consent to run any of them.
+    """
     try:
         from clone_tools import (
             parse_clone_args,
@@ -16688,77 +18289,40 @@ def run_clone(config, args):
     except (ValueError, TypeError) as exc:
         return fail(str(exc))
 
-    if destination.exists():
-        # clone_tools safely resumes an existing matching repository; let it own
-        # the clone semantics rather than rejecting a recoverable partial checkout.
-        pass
-
+    _record_operation_impact(
+        "lk clone", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+        mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"],
+        risks=[], irreversible=False,
+    )
     code = clone_project(args)
     if code != 0:
         return code
-    project = project_tools.detect_project(destination) if project_tools is not None else {}
-    project_kind = str(project.get("kind") or "generic")
-    if project_kind == "generic" and not project.get("languages"):
-        return fail(
-            f"Error: {destination} does not look like a supported Solidity/Vyper/EVM project."
-        )
 
-    previous_cwd = Path.cwd()
+    # Project detection is read-only: it inspects manifests and source paths but
+    # does not import project plugins, execute scripts, install dependencies,
+    # launch a local EVM or submit a transaction.
     try:
-        os.chdir(destination)
-        root = str(destination)
+        project = project_tools.detect_project(destination) if project_tools is not None else {}
+    except Exception as error:
+        return fail(
+            f"Repository cloned to {destination}, but project identification was inconclusive "
+            f"({type(error).__name__}: {error}). No project code was executed.", 1,
+        )
+    project = project if isinstance(project, dict) else {}
+    project_kind = str(project.get("kind") or "generic")
+    languages = project.get("languages") if isinstance(project.get("languages"), dict) else {}
 
-        print("\n[1/3] Building project...")
-        if project_kind in {"foundry", "mixed-foundry-vyper"}:
-            build = run_foundry(["build"], capture=True)
-            build_code = build.code
-        elif project_kind == "hardhat":
-            build_code = _run_project_build(config, root)
-        elif project_kind == "brownie":
-            build_code = _run_project_build(config, root)
-        elif project_kind in {"vyper", "vyper-uv"}:
-            build_code = _run_project_build(config, root)
-        else:
-            build_code = 0
-            print("NOTE  build: no native build system detected; Lowkey will use available artifacts.")
-        if build_code != 0:
-            return fail("Error: project build failed.", build_code)
-        print("PASS  build")
-
-        print("\n[2/3] Running connected audit...")
-        audit_code = run_audit(config, ["--checks"])
-        if audit_code != 0:
-            print("Warning: connected audit did not finish cleanly.", file=sys.stderr)
-
-        print("\n[3/3] Preparing local audit lab...")
-        evm_kinds = {"foundry", "mixed-foundry-vyper", "hardhat", "brownie", "vyper", "vyper-uv", "solidity-source", "evm-source"}
-        if project_kind not in evm_kinds:
-            print("LAB   : skipped (non-EVM project; native backend does not use Anvil).")
-            lab_code = 0
-        else:
-            info = ensure_project_anvil(config, root)
-            if not info:
-                print("LAB   : deferred (no local Anvil could be started).", file=sys.stderr)
-                lab_code = 1
-            else:
-                lab_code = run_lab(config, [])
-
-        print("\nLOWKEY CLONE ONBOARDING")
-        print("=======================")
-        print(f"Project : {root}")
-        print(f"Mode    : {'shallow' if depth else 'full'} / {jobs} jobs / cache={'on' if use_cache else 'off'}")
-        if lab_code == 0 and audit_code == 0:
-            print("Status  : READY FOR AUDIT")
-            print("Next    : lk findings")
-        elif audit_code == 0:
-            print("Status  : STATIC AUDIT READY; LIVE LAB NEEDS ATTENTION")
-            print("Next    : lk lab")
-        else:
-            print("Status  : ONBOARDING NEEDS ATTENTION")
-            print("Next    : lk audit")
-        return 0 if audit_code == 0 and lab_code == 0 else 1
-    finally:
-        os.chdir(previous_cwd)
+    print("\nLOWKEY CLONE COMPLETE")
+    print("=====================")
+    print(f"Project : {destination}")
+    print(f"Type    : {project_kind}")
+    print(f"Mode    : {'shallow' if depth else 'full'} / {jobs} jobs / cache={'on' if use_cache else 'off'}")
+    if languages:
+        print("Languages: " + ", ".join(sorted(str(key) for key in languages)))
+    print("Execution: NOT STARTED")
+    print("Safety   : No build/test scripts, project plugins, audit pipeline or deployment were run.")
+    print("Next     : cd into the project, inspect its manifests, then explicitly run lk build, lk audit or lk lab.")
+    return 0
 
 
 def parse_lab_observations(output):
@@ -19384,6 +20948,7 @@ def _deploy_artifact_library_dependencies(config, root, rpc, accounts, target_ar
                 creation_bytecode=library_link_result.linked_bytecode,
                 constructor_values=[],
                 approved=True,
+                network_identity=network_identity,
             )
             if not target:
                 _record_supporting_deployment(
@@ -19444,6 +21009,7 @@ def _deploy_artifact_library_dependencies(config, root, rpc, accounts, target_ar
 def _deploy_artifact_locally(
     config, root, rpc, accounts, artifact, constructor_inputs, *,
     creation_bytecode=None, constructor_values=None, approved=False,
+    network_identity=None,
 ):
     """Deploy an ABI-bearing artifact directly with cast on local EVM nodes."""
     if not artifact_is_deployable(artifact):
@@ -19489,6 +21055,43 @@ def _deploy_artifact_locally(
         pre_deployment_block = rpc_json(rpc, "eth_blockNumber", [])
     except Exception:
         pre_deployment_block = None
+
+    # Re-resolve ownership at the actual CREATE boundary. An earlier lab plan
+    # does not authorize a later broadcast after the selected session/RPC changes.
+    try:
+        current_identity = _current_deployment_network_identity(config, root, rpc)
+    except Exception as error:
+        return None, (
+            "deployment blocked before broadcast: managed network identity could not be "
+            f"revalidated ({type(error).__name__}: {error})"
+        )
+    if not isinstance(current_identity, dict) or current_identity.get("reuse_permitted") is not True:
+        return None, (
+            "deployment blocked before broadcast: RPC is not a healthy, process-owned, "
+            "identity-verified Lowkey Anvil session for this project"
+        )
+    if isinstance(network_identity, dict):
+        identity_fields = (
+            "project_id", "network_session_id", "chain_id", "identity_block_hash",
+            "genesis_hash", "rpc_fingerprint", "rpc_origin",
+        )
+        changed = [
+            field for field in identity_fields
+            if network_identity.get(field) is not None
+            and current_identity.get(field) != network_identity.get(field)
+        ]
+        if changed:
+            return None, (
+                "deployment blocked before broadcast: managed network identity changed "
+                "after review (" + ", ".join(changed) + ")"
+            )
+    _record_operation_impact(
+        f"lk deploy {contract}", "deployment",
+        boundary="MANAGED_LOCAL_EVM", mode="LOCAL_STATE_CHANGE",
+        impacts=["BLOCKCHAIN_STATE_MUTATION", "ASSET_MOVEMENT"],
+        risks=["PRIVILEGED", "POTENTIALLY_IRREVERSIBLE"],
+        rpc_url=rpc, network=current_identity, irreversible=True,
+    )
 
     command = [
         "cast", "send",
@@ -19825,6 +21428,19 @@ def run_generic_lab(
             if approval not in {"1", "yes", "y", "approve", "a"}:
                 return fail("Deployment plan cancelled; no deployment transaction was sent.", 1)
 
+    # A localhost/private IP, Anvil client string, or chain ID is not proof that
+    # this endpoint is a Lowkey-managed lab. Revalidate the exact process, RPC,
+    # chain and pinned identity block before the first CREATE transaction.
+    if not isinstance(network_identity, dict) or network_identity.get("reuse_permitted") is not True:
+        return fail(
+            "Deployment blocked: this RPC is not a healthy, process-owned, identity-verified "
+            "Lowkey Anvil session for the current project. Lowkey will not deploy to an "
+            "unmanaged or ambiguous endpoint. Start a managed lab with `lk lab` or "
+            "`lk lab network create --name <name>`, then select it with `lk lab network use <name>`. "
+            "No deployment transaction was submitted.",
+            1,
+        )
+
     # Execute only after every artifact/relationship has been resolved and the
     # user has approved the visible plan. Supporting records never own the target.
     for item in planned_contract_dependencies:
@@ -19910,6 +21526,7 @@ def run_generic_lab(
             ),
             constructor_values=target_constructor_values,
             approved=target_constructor_values is not None,
+            network_identity=network_identity,
         )
     finally:
         config.pop("_lab_rpc", None)
@@ -20609,6 +22226,12 @@ def _run_lab_network_command(root, args):
                     return fail(f"Unexpected network create argument: {token}", 2)
             if not name:
                 return fail("Usage: lk lab network create --name <name>", 2)
+            _record_operation_impact(
+                "lk lab network create", "network-config",
+                boundary="LOCAL_PROCESS", mode="LOCAL_STATE_CHANGE",
+                impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+                irreversible=False,
+            )
             session = manager.create(name, chain_id=chain_id, fork_url=fork_url, fork_block=fork_block)
             print(f"Network created: {session['name']}")
             print(f"Session ID : {session['id']}")
@@ -20636,6 +22259,12 @@ def _run_lab_network_command(root, args):
         if action == "use":
             if len(tokens) != 1:
                 return fail("Usage: lk lab network use <name>", 2)
+            _record_operation_impact(
+                "lk lab network use", "network-config",
+                boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+                impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+                irreversible=False,
+            )
             item = manager.use(tokens[0])
             print(f"Active network: {item['name']} ({item['id']})")
             print(f"RPC: {item['rpc']}")
@@ -20643,6 +22272,13 @@ def _run_lab_network_command(root, args):
         if action == "stop":
             if len(tokens) != 1:
                 return fail("Usage: lk lab network stop <name>", 2)
+            _record_operation_impact(
+                "lk lab network stop", "cleanup-destructive",
+                boundary="LOCAL_PROCESS", mode="DESTRUCTIVE_ACTION",
+                impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+                risks=["PRIVILEGED", "POTENTIALLY_IRREVERSIBLE"],
+                irreversible=True,
+            )
             item = manager.stop(tokens[0])
             print(f"Network stopped: {item['name']} ({item['id']})")
             return 0
@@ -20769,6 +22405,11 @@ def run_lab(config,args, *, deployment_only=False):
         elif len(candidates) == 1:
             root = candidates[0]["root"]
             if set_workspace_selection is not None:
+                _record_operation_impact(
+                    "lk lab auto-select workspace project", "workspace-config",
+                    boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+                    impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"], irreversible=False,
+                )
                 set_workspace_selection(workspace_container, root)
             print(f"INFO  Found one project inside this workspace: {Path(root).resolve().relative_to(workspace_container).as_posix()}")
         elif len(candidates) > 1:
@@ -20794,6 +22435,11 @@ def run_lab(config,args, *, deployment_only=False):
                 if choice.isdigit() and 1 <= int(choice) <= len(candidates):
                     root = candidates[int(choice) - 1]["root"]
                     if set_workspace_selection is not None:
+                        _record_operation_impact(
+                            "lk lab select workspace project", "workspace-config",
+                            boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+                            impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"], irreversible=False,
+                        )
                         set_workspace_selection(workspace_container, root)
                     print(f"ACTIVE PROJECT: {Path(root).resolve().relative_to(workspace_container).as_posix()}")
                     break
@@ -21710,7 +23356,7 @@ def run_multi_actor_send(config, args):
             return 0
         print("Batch confirmation accepted. Each send will wait for its own receipt.")
     else:
-        print("Explicit --yes supplied: preview and confirmation are bypassed for this batch.")
+        print("Explicit --yes supplied: ordinary preview/local confirmation is skipped; external typed confirmation still applies to each transaction.")
 
     overall_code = 0
     successes = 0
@@ -22446,6 +24092,11 @@ def generated_test_path(prefix, content=None):
     return os.path.join("test", f"Lowkey_{safe}_{suffix}.t.sol")
 
 def write_generated_test(prefix, content, announce=True):
+    _record_operation_impact(
+        "lk lab generated test write", "filesystem-write",
+        boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+    )
     path=generated_test_path(prefix, content)
     temporary=Path(path + ".tmp")
     temporary.write_text(content, encoding="utf-8")
@@ -22456,7 +24107,14 @@ def write_generated_test(prefix, content, announce=True):
 
 def discard_generated_test(path):
     try:
-        Path(path).unlink()
+        candidate = Path(path)
+        if candidate.is_file():
+            _record_operation_impact(
+                "lk lab generated test cleanup", "filesystem-write",
+                boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+                impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+            )
+        candidate.unlink()
     except OSError:
         pass
 
@@ -22513,11 +24171,45 @@ def configured_actor_addresses(config):
     accounts=info.get("accounts",[]) if info else []
     return [(f"actor{index}",address) for index,address in enumerate(accounts[1:6], start=1)]
 
+def _is_access_control_revert_reason(reason):
+    normalized = re.sub(r"[^a-z0-9]+", " ", str(reason or "").lower()).strip()
+    markers = (
+        "unauthorized", "unauthorised", "not authorized", "not authorised",
+        "only owner", "not owner", "access control", "missing role", "missingrole",
+        "caller is not the owner", "caller is not owner",
+    )
+    return any(marker in normalized for marker in markers)
+
+
+def _probe_revert_payloads(output):
+    """Extract revert bytes printed immediately after a probe actor's revert marker."""
+    lines = str(output or "").splitlines()
+    payloads = []
+    for index, line in enumerate(lines):
+        if "TARGET_CALL_RESULT_REVERTED" not in line:
+            continue
+        for candidate in lines[index + 1:index + 7]:
+            match = re.search(r"0x(?:[0-9a-fA-F]{2}){4,}", candidate)
+            if match:
+                payload = match.group(0)
+                if payload not in payloads:
+                    payloads.append(payload)
+                break
+    return payloads
+
+
 def run_probe(config,args):
     if not args:
-        return fail("Usage: lk probe <function> [args...] [--actor NAME] [--value AMOUNT]")
+        return fail("Usage: lk probe <function> [args...] [--actor NAME] [--value AMOUNT] [--expect-revert|--expect-success]")
     try:
-        values,actor,value,_keep,repeat=split_lab_options(args)
+        raw_args = list(args)
+        expect_revert = "--expect-revert" in raw_args
+        expect_success = "--expect-success" in raw_args
+        if expect_revert and expect_success:
+            raise ValueError("choose one expectation: --expect-revert or --expect-success")
+        expectation = "revert" if expect_revert else "success" if expect_success else None
+        clean_args = [item for item in raw_args if item not in {"--expect-revert", "--expect-success"}]
+        values,actor,value,_keep,repeat=split_lab_options(clean_args)
         if repeat != 1:
             raise ValueError("repeat/times is supported by 'lk changes', not 'lk probe'")
         if not values:
@@ -22525,18 +24217,9 @@ def run_probe(config,args):
         signature,calldata=encode_target_call(config,values[0],values[1:])
         value=validate_solidity_value(resolve_lab_value(config,signature,values[1:],value))
         target=config.get("target")
-        target_guard = _target_health_block(
-            config,
-            target,
-            signature,
-            "call",
-            ["--value", str(value)] if value else [],
-            capture=True,
-        )
+        target_guard = _target_health_block(config, target, signature, "call", ["--value", str(value)] if value else [], capture=True)
         if target_guard is not None:
             return target_guard.code
-
-        actors=[]
         if actor:
             address=actor_address(config,actor)
             if not address:
@@ -22548,9 +24231,15 @@ def run_probe(config,args):
             raise ValueError("No actors configured. Use lk actor <index> <name> first.")
         calls=[]
         target_literal=solidity_address_literal(target)
-        for index,(name,address) in enumerate(actors):
+        for name,address in actors:
             actor_literal=solidity_address_literal(address)
-            calls.append(f'''        {{
+            assertion = (
+                'assertFalse(success, "expected target call to revert");'
+                if expectation == "revert" else
+                'assertTrue(success, "expected target call to succeed");'
+                if expectation == "success" else ""
+            )
+            calls.append(f"""        {{
             address actor = {actor_literal};
             console2.log("ACTOR {name} {address}");
             vm.deal(actor, 100 ether);
@@ -22564,10 +24253,16 @@ def run_probe(config,args):
             }} else {{
                 console2.log("TARGET_CALL_RESULT_SUCCEEDED");
             }}
-        }}''')
-        body=f'''// Generated by LowkeyCast. This is a non-asserting probe: it records behavior.
+            {assertion}
+        }}""")
+        expectation_comment = (
+            f"// Assertion: every selected actor is expected to {expectation}.\n"
+            if expectation else "// Default mode: record behavior without asserting a security expectation.\n"
+        )
+        body=f"""// Generated by LowkeyCast. A probe runs in an isolated Forge test; it never broadcasts.
 // A green Forge result means the probe harness ran; TARGET_CALL_SUCCESS reports the target result.
-pragma solidity ^0.8.20;
+// Default mode is a non-asserting probe; explicit expectations add a test assertion.
+{expectation_comment}pragma solidity ^0.8.20;
 
 import {{Test}} from "forge-std/Test.sol";
 import {{console2}} from "forge-std/console2.sol";
@@ -22581,14 +24276,55 @@ contract LowkeyProbe is Test {{
 {chr(10).join(calls)}
     }}
 }}
-'''
+"""
         path=write_generated_test("probe_"+signature.split("(",1)[0],body)
-        code=run_foundry(local_foundry_test_args(config,path))
-        if code != 0:
+        forge_output = io.StringIO()
+        with redirect_stdout(forge_output), redirect_stderr(forge_output):
+            code=run_foundry(local_foundry_test_args(config,path))
+        rendered_forge_output = forge_output.getvalue()
+        if rendered_forge_output:
+            print(rendered_forge_output, end="" if rendered_forge_output.endswith("\n") else "\n")
+        decoded_reasons = []
+        for payload in _probe_revert_payloads(rendered_forge_output):
+            try:
+                decoded = _decode_contract_revert(f'execution reverted, data: "{payload}"', config=config, target=target)
+            except Exception:
+                decoded = None
+            reason = decoded.get("reason") if isinstance(decoded, dict) else None
+            if reason:
+                decoded_reasons.append(reason)
+                print(f"Decoded revert: {reason}")
+            else:
+                print(f"Revert data: {payload}")
+        if expectation:
+            if code == 0 and expectation == "revert":
+                access_control_reasons = [reason for reason in decoded_reasons if _is_access_control_revert_reason(reason)]
+                if access_control_reasons:
+                    print(f"SECURITY CHECK: PASSED — access-control denial observed: {access_control_reasons[0]}.")
+                    print("SECURITY EVIDENCE: compare an authorized actor and verify the guard in implementation source.")
+                else:
+                    print("EXPECTED OUTCOME: PASSED — target call reverted as requested for every selected actor.")
+                    print("SECURITY INTERPRETATION: NOT ESTABLISHED — a revert alone does not prove an authorization guard caused it.")
+            elif code == 0:
+                print("EXPECTED OUTCOME: PASSED — target call succeeded as requested for every selected actor.")
+            elif "test_probe() FAILED" in rendered_forge_output or "expected target call to" in rendered_forge_output:
+                print(f"EXPECTED OUTCOME: FAILED — expected target call {expectation}, but the assertion did not hold for every selected actor.")
+            else:
+                print("EXPECTED OUTCOME: NOT VERIFIED — the probe harness did not complete successfully; inspect Forge output before drawing a conclusion.")
+        else:
+            print("PROBE RESULT: behavior recorded; no security expectation was asserted.")
+        print("TRANSACTION: NOT BROADCAST (isolated Forge test; no RPC transaction was submitted).")
+        print("STATE: unchanged on the selected network; test state is isolated and discarded.")
+        if code != 0 and expectation:
+            print(f"Evidence: generated test retained at {path} for inspection and reproduction.")
+        elif code != 0:
             discard_generated_test(path)
+        elif expectation:
+            print(f"Evidence: generated test retained at {path}.")
         return code
     except (ValueError,IndexError) as error:
         return fail(f"Error: {error}")
+
 
 def storage_layout_details(config):
     target=config.get("target")
@@ -24375,6 +26111,11 @@ def _write_chisel_call_helpers(contract, directory):
     """Write generated sender-aware wrappers after the target instance declaration."""
     generated = _chisel_sender_call_helpers(contract)
     if generated["helpers"]:
+        _record_operation_impact(
+            "lk chisel generate call helpers", "filesystem-write",
+            boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+            impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+        )
         path = Path(directory) / "20-lowkey-call-helpers.sol"
         path.write_text("\n\n".join(item["source"] for item in generated["helpers"]) + "\n", encoding="utf-8")
         generated["path"] = str(path)
@@ -24442,6 +26183,11 @@ def _chisel_print_contract_guide(contract, auto_instance=False):
 
 def _write_chisel_prelude(contract, directory):
     """Create an ephemeral Chisel prelude that imports and, where safe, instantiates a target."""
+    _record_operation_impact(
+        "lk chisel prepare temporary prelude", "filesystem-write",
+        boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+    )
     prelude_dir = Path(directory)
     prelude_dir.mkdir(parents=True, exist_ok=True)
     import_path = json.dumps(contract["source"])
@@ -26515,6 +28261,11 @@ def run_raw(config,args):
     raw_args = [str(value) for value in args]
     raw_rpc = _explicit_cast_rpc(raw_args)
     raw_command = ["cast"] + raw_args
+    if raw_args[0].casefold() in {"send", "publish", "create"}:
+        return fail(
+            f"lk raw {raw_args[0]} is blocked because it bypasses Lowkey's reviewed transaction/deployment workflow. "
+            "Use `lk send`, `lk deploy`, or the reviewed managed-local Forge/Hardhat command instead."
+        )
     if raw_args[0] in RPC_REQUIRED_CAST_COMMANDS:
         selected_rpc = effective_rpc(config, explicit_rpc=raw_rpc)
         if not selected_rpc:
@@ -26528,6 +28279,14 @@ def run_raw(config,args):
                 config=config,
                 target=config.get("target"),
             )
+        if raw_args[0] == "rpc":
+            if len(raw_args) < 2:
+                return fail("Usage: lk raw rpc <read-only-method> [params]")
+            rpc_guard_error = _guard_cast_rpc_method(
+                config, selected_rpc, raw_args[1], command_name="lk raw rpc",
+            )
+            if rpc_guard_error:
+                return fail(rpc_guard_error)
         if raw_rpc is None:
             raw_command.extend(["--rpc-url", selected_rpc])
     safe = redact_secrets(shlex.join(raw_command))
@@ -26926,6 +28685,11 @@ def run_audit_mode(config, args=None, interactive=None):
         elif len(candidates) == 1:
             root = Path(candidates[0]["root"])
             if set_workspace_selection is not None:
+                _record_operation_impact(
+                    "lk audit auto-select workspace project", "workspace-config",
+                    boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+                    impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"], irreversible=False,
+                )
                 set_workspace_selection(workspace_container, root)
         elif len(candidates) > 1:
             if force_noninteractive or not sys.stdin.isatty():
@@ -26952,6 +28716,11 @@ def run_audit_mode(config, args=None, interactive=None):
                 if choice.isdigit() and 1 <= int(choice) <= len(candidates):
                     root = Path(candidates[int(choice) - 1]["root"])
                     if set_workspace_selection is not None:
+                        _record_operation_impact(
+                            "lk audit select workspace project", "workspace-config",
+                            boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+                            impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"], irreversible=False,
+                        )
                         set_workspace_selection(workspace_container, root)
                     print(f"Active audit scope: {root.relative_to(workspace_container)}")
                     break
@@ -27656,6 +29425,11 @@ def run_signals(config, args):
         return 0
 
     if args and args[0].lower() in {"set", "status"}:
+        _record_operation_impact(
+            "lk signals set", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+            mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+            irreversible=False,
+        )
         if len(args) < 3:
             return fail("Usage: lk signals set <SIGNAL_ID> <open|investigating|proven|dismissed> [note]")
         signal_id = args[1]
@@ -28117,6 +29891,23 @@ def run_impersonate(config,args):
     info=anvil_rpc_info(config)
     if not rpc or not info:
         return fail("Error: an Anvil RPC is required for impersonation.")
+    identity = _cast_rpc_network_identity(config, rpc)
+    if not isinstance(identity, dict) or identity.get("managed_session_verified") is not True:
+        return fail(
+            "Impersonation blocked: the selected Anvil endpoint is not a process-owned, "
+            "identity-verified Lowkey managed session for this project. Private/LAN/loopback "
+            "addresses and Anvil client labels are not sufficient proof. No RPC impersonation "
+            "request was sent. Start or select a managed network with `lk lab network create/use`."
+        )
+    _record_operation_impact(
+        "lk impersonate", "admin", boundary="MANAGED_LOCAL_EVM",
+        mode="ADMINISTRATIVE_ACTION",
+        impacts=["CONFIGURATION_MUTATION", "REMOTE_SERVICE_MUTATION"],
+        risks=["PRIVILEGED"],
+        rpc_url=rpc,
+        network=identity,
+        irreversible=False,
+    )
     if assigned_anvil_address(config,address) and assigned_anvil_address(config,address)!=name:
         return fail(f"Error: address {address} is already assigned to '{assigned_anvil_address(config,address)}'.")
     result=run_cast(["rpc","anvil_impersonateAccount",address],config,capture=True)
@@ -28136,8 +29927,12 @@ def run_as(config,args):
     if len(args)<2:
         return fail("Usage: lk as <actor> <command> [args...]")
     actor=args[0]
-    if actor not in config.get("wallets",{}):
-        return fail(f"Error: unknown actor '{actor}'. Use lk actor to list actors.")
+    # Resolve through the shared actor identity path so managed-session aliases
+    # (for example anvil-1 or a user alias) behave exactly like the active actor.
+    # Looking only in config.wallets rejects valid session-scoped actors because
+    # their addresses intentionally are not copied into persistent wallet data.
+    if actor_address(config, actor) is None:
+        return fail(f"Error: actor '{actor}' is not available in the active network context. Use lk actors to list available actors.")
     if args[1]=="as":
         return fail("Error: nested actor switching is not supported.")
 
@@ -28153,7 +29948,7 @@ def run_as(config,args):
     config["actor"] = actor
     try:
         subcommand = str(args[1]).lower()
-        if subcommand not in COMMAND_HELP and config.get("target"):
+        if _canonical_help_command(subcommand) not in COMMAND_HELP and config.get("target"):
             try:
                 matches = matching_functions(load_abi(config.get("target"), config), args[1])
             except Exception:
@@ -28187,6 +29982,104 @@ def run_replay(config,args):
         print("Usage: lk replay <transaction-hash> [trace flags...]"); return
     run_trace(config,args)
 
+def _fork_process_identity(pid: int) -> dict | None:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
+        return None
+    proc = Path("/proc") / str(pid)
+    try:
+        executable = os.path.realpath(proc / "exe")
+        command_line = (proc / "cmdline").read_bytes().decode("utf-8", "replace").split("\x00")
+        stat = (proc / "stat").read_text(encoding="utf-8")
+        close = stat.rfind(")")
+        fields = stat[close + 1:].strip().split() if close >= 0 else []
+        start_ticks = fields[19] if len(fields) > 19 else None
+    except (OSError, UnicodeError, IndexError):
+        return None
+    if Path(executable).name != "anvil" or not start_ticks:
+        return None
+    sanitized = []
+    redact_next = False
+    for index, item in enumerate(command_line):
+        if not item:
+            continue
+        if index == 0:
+            sanitized.append("anvil")
+            continue
+        if redact_next:
+            sanitized.append("<REDACTED>")
+            redact_next = False
+            continue
+        token = str(item)
+        sanitized.append(token)
+        if token in {"--fork-url", "--fork-url-env"}:
+            redact_next = True
+        elif token.startswith(("--fork-url=", "--fork-url-env=")):
+            sanitized[-1] = token.split("=", 1)[0] + "=<REDACTED>"
+    port = None
+    try:
+        port_index = sanitized.index("--port")
+        port = int(sanitized[port_index + 1])
+    except (ValueError, IndexError, TypeError):
+        return None
+    if "--fork-url" not in sanitized and not any(item.startswith("--fork-url=") for item in sanitized):
+        return None
+    return {
+        "pid": pid,
+        "executable": executable,
+        "start_ticks": str(start_ticks),
+        "port": port,
+        "command_line_sha256": hashlib.sha256("\0".join(sanitized).encode()).hexdigest(),
+        "command_flags": [item for item in sanitized if item.startswith("--")],
+    }
+
+
+def _managed_fork_identity(state: dict, rpc: str) -> tuple[bool, dict, str | None]:
+    """Verify the exact Anvil process Lowkey launched and its pinned network identity."""
+    if not isinstance(state, dict) or not state.get("pid") or not state.get("local_rpc"):
+        return False, {}, "No Lowkey-managed fork identity is recorded."
+    selected_rpc = str(state.get("local_rpc") or "").rstrip("/")
+    if selected_rpc != str(rpc or "").rstrip("/"):
+        return False, {}, "The active RPC does not match Lowkey's recorded fork endpoint."
+    recorded_process = state.get("process_identity")
+    actual_process = _fork_process_identity(state.get("pid"))
+    if not isinstance(recorded_process, dict) or not isinstance(actual_process, dict):
+        return False, {}, "The fork process identity cannot be independently re-established."
+    if any(actual_process.get(key) != recorded_process.get(key) for key in ("pid", "executable", "start_ticks")):
+        return False, {}, "The recorded fork PID now refers to a different process or executable."
+    try:
+        expected_port = urllib.parse.urlsplit(selected_rpc).port
+    except ValueError:
+        expected_port = None
+    if not expected_port or actual_process.get("port") != expected_port or actual_process.get("port") != recorded_process.get("port"):
+        return False, {}, "The process command line port does not match the recorded fork RPC."
+    try:
+        chain_raw = rpc_json(rpc, "eth_chainId", [])
+        chain_id = int(str(chain_raw), 16) if str(chain_raw).lower().startswith("0x") else int(chain_raw)
+        genesis = rpc_json(rpc, "eth_getBlockByNumber", ["0x0", False])
+        genesis_hash = str(genesis.get("hash") or "").lower() if isinstance(genesis, dict) else ""
+    except Exception as error:
+        return False, {}, f"The recorded fork RPC identity could not be queried ({type(error).__name__})."
+    if chain_id != state.get("chain_id") or genesis_hash != str(state.get("genesis_hash") or "").lower():
+        return False, {}, "The fork chain ID or genesis hash differs from the identity recorded at startup."
+    session_material = f"{state.get('pid')}|{actual_process['start_ticks']}|{selected_rpc}|{chain_id}|{genesis_hash}"
+    expected_fingerprint = hashlib.sha256(session_material.encode()).hexdigest()
+    if state.get("session_id") != expected_fingerprint or state.get("identity_fingerprint") != expected_fingerprint:
+        return False, {}, "The Lowkey fork session identity fingerprint is missing or inconsistent."
+    evidence = {
+        "process_owned": True,
+        "pid": actual_process["pid"],
+        "process_start_ticks": actual_process["start_ticks"],
+        "rpc": selected_rpc,
+        "chain_id": chain_id,
+        "genesis_hash": genesis_hash,
+        "identity_verified": True,
+        "managed_session_verified": True,
+        "id": state.get("session_id"),
+        "identity_fingerprint": state.get("identity_fingerprint"),
+    }
+    return True, evidence, None
+
+
 def fork_state():
     return read_json_file(FORK_FILE,{}) if os.path.exists(FORK_FILE) else {}
 
@@ -28201,19 +30094,99 @@ def fork_running(state):
         return False
 
 
+def _same_fork_process_instance(actual: dict | None, recorded: dict | None) -> bool:
+    """Compare the process identity fields that bind one Lowkey fork instance."""
+    if not isinstance(actual, dict) or not isinstance(recorded, dict):
+        return False
+    return all(
+        actual.get(key) == recorded.get(key)
+        for key in ("pid", "executable", "start_ticks", "port", "command_line_sha256")
+    )
+
+
+def _signal_verified_fork_process(state: dict, sig: int = signal.SIGTERM, timeout_seconds: float = 3.0) -> bool:
+    """Signal only the recorded Anvil process instance through a pidfd.
+
+    Returns True once the original process is gone. Returns False if it remains
+    alive after the grace period. Platforms without pidfd support fail closed.
+    """
+    import time
+
+    pid = state.get("pid") if isinstance(state, dict) else None
+    recorded = state.get("process_identity") if isinstance(state, dict) else None
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
+        raise RuntimeError("the recorded fork PID is invalid")
+    actual = _fork_process_identity(pid)
+    if not _same_fork_process_instance(actual, recorded):
+        raise RuntimeError("the fork process identity changed; no signal was sent")
+
+    pidfd_open = getattr(os, "pidfd_open", None)
+    pidfd_signal = getattr(signal, "pidfd_send_signal", None)
+    if not callable(pidfd_open) or not callable(pidfd_signal):
+        raise RuntimeError("safe pidfd signalling is unavailable on this platform; no signal was sent")
+    try:
+        pidfd = pidfd_open(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError as error:
+        raise RuntimeError(f"could not acquire a process handle safely: {error}") from error
+
+    try:
+        # Revalidate after opening the handle. The pidfd then binds the signal
+        # to this process instance rather than a PID that could be reused.
+        current = _fork_process_identity(pid)
+        if current is None:
+            return True
+        if not _same_fork_process_instance(current, recorded):
+            raise RuntimeError("fork process identity changed while acquiring its process handle; no signal was sent")
+        try:
+            pidfd_signal(pidfd, sig)
+        except ProcessLookupError:
+            return True
+        except PermissionError as error:
+            raise RuntimeError("permission denied while signalling the verified fork process") from error
+        except OSError as error:
+            raise RuntimeError(f"could not signal the verified fork process: {error}") from error
+    finally:
+        os.close(pidfd)
+
+    deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+    while True:
+        current = _fork_process_identity(pid)
+        if not _same_fork_process_instance(current, recorded):
+            # The original process exited. A reused PID will not match the
+            # recorded start time/executable/command fingerprint.
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
 def run_fork_state(config,args):
     if not args or args[0] in {"help","-h","--help"}:
         print("Usage: lk fork dump [file] | lk fork load <file>")
         return 0
     rpc=effective_rpc(config)
-    if not rpc or not anvil_rpc_info(config):
-        return fail("Error: a running Anvil RPC is required.")
+    if not rpc:
+        return fail("Error: a running Lowkey-managed fork RPC is required.")
+    fork = fork_state()
+    owned, network_identity, ownership_error = _managed_fork_identity(fork, rpc)
+    if not owned:
+        return fail(
+            "Fork state operation blocked: " + str(ownership_error or "managed fork identity is unknown") +
+            " Lowkey will not dump or restore state on an arbitrary Anvil-compatible RPC."
+        )
     action=args[0]
     if action=="dump":
         path=os.path.expanduser(args[1] if len(args)>1 else "anvil-state.json")
         state=rpc_json(rpc,"anvil_dumpState",[])
         if not isinstance(state,str):
             return fail("Error: Anvil did not return a state snapshot.")
+        _record_operation_impact(
+            "lk fork dump", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+            mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"],
+            risks=[], rpc_url=rpc, network=network_identity, irreversible=False,
+        )
         Path(path).write_text(state,encoding="utf-8")
         print(f"Anvil state dumped: {path}")
         return 0
@@ -28229,7 +30202,16 @@ def run_fork_state(config,args):
             return fail(f"Error reading state file: {error}")
         if not re.fullmatch(r"0x[0-9a-fA-F]+",state):
             return fail("Error: state file does not contain an Anvil hex snapshot.")
-        result=rpc_json(rpc,"anvil_loadState",[state])
+        _record_operation_impact(
+            "lk fork load", "local-chain-write", boundary="MANAGED_LOCAL_EVM",
+            mode="LOCAL_STATE_CHANGE", impacts=["BLOCKCHAIN_STATE_MUTATION", "CONFIGURATION_MUTATION"],
+            risks=["POTENTIALLY_IRREVERSIBLE"], rpc_url=rpc, network=network_identity,
+            irreversible=True, status="attempted", required=True,
+        )
+        result=rpc_json(
+            rpc, "anvil_loadState", [state],
+            _capability=_RPC_MANAGED_MUTATION_CAPABILITY,
+        )
         if result is not True:
             return fail("Error: Anvil rejected the state snapshot.")
         print(f"Anvil state loaded: {path}")
@@ -28245,34 +30227,66 @@ def run_fork(args, config=None):
         return run_fork_state(config,values)
     if values[0]=="status":
         state=fork_state()
-        if state and fork_running(state):
-            print(f"Fork: running (PID {state.get('pid')})")
+        owned, _identity, reason = _managed_fork_identity(state, str(state.get("local_rpc") or ""))
+        if owned:
+            print(f"Fork: running (Lowkey-owned Anvil PID {state.get('pid')})")
             print(f"RPC:  {state.get('local_rpc','unknown')}")
+            print(f"Chain: {state.get('chain_id')} · genesis {str(state.get('genesis_hash') or '')[:14]}…")
             if state.get("block"):
                 print(f"Block: {state['block']}")
             return 0
+        if state:
+            print("Fork: UNVERIFIED")
+            print("Reason: " + str(reason or "Lowkey could not prove process ownership."))
+            print("Lowkey will not stop or clear an unverified process record.")
+            return 2
         print("Fork: stopped")
         return 0
     if values[0]=="stop":
         state=fork_state()
-        pid=state.get("pid")
-        if isinstance(pid,int) and fork_running(state):
-            try:
-                os.kill(pid,15)
-            except OSError:
-                pass
-            print(f"Fork stopped (PID {pid}).")
-        else:
+        if not state:
             print("Fork is not running.")
+            return 0
+        owned, identity, reason = _managed_fork_identity(state, str(state.get("local_rpc") or ""))
+        if not owned:
+            return fail(
+                "Fork stop blocked: " + str(reason or "Lowkey-managed process identity could not be verified.") +
+                " Lowkey did not signal a process or remove the saved state record."
+            )
+        _record_operation_impact(
+            "lk fork stop", "cleanup-destructive", boundary="LOCAL_PROCESS",
+            mode="DESTRUCTIVE_ACTION", impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+            risks=["POTENTIALLY_IRREVERSIBLE"], rpc_url=state.get("local_rpc"),
+            network=identity, irreversible=True,
+        )
+        try:
+            stopped = _signal_verified_fork_process(state, signal.SIGTERM)
+        except (OSError, RuntimeError, TypeError, ValueError) as error:
+            return fail(
+                f"Fork stop failed: {error}. The saved fork identity was retained; "
+                "no unverified process was signalled."
+            )
+        if not stopped:
+            return fail(
+                "Fork stop requested, but the verified Anvil process did not exit within "
+                "3 seconds. Its state record was retained; inspect the fork log and retry."
+            )
+        pid = state.get("pid")
         try:
             os.remove(FORK_FILE)
-        except OSError:
-            pass
+        except OSError as error:
+            return fail(f"Fork process was signalled but its state record could not be removed: {error}")
         if config.get("rpc")==state.get("local_rpc"):
             config["rpc"]=None
             save_config(config)
+        print(f"Fork stopped (verified Lowkey Anvil PID {pid}).")
         return 0
     rpc=values.pop(0)
+    _record_operation_impact(
+        "lk fork start", "filesystem-write", boundary="LOCAL_PROCESS",
+        mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"],
+        irreversible=False,
+    )
     block=None
     port=8546
     index=0
@@ -28316,7 +30330,33 @@ def run_fork(args, config=None):
         try: process.terminate()
         except OSError: pass
         return fail(f"Error: fork did not become ready. See {log_path}.")
-    state={"pid":process.pid,"local_rpc":f"http://127.0.0.1:{port}","block":block,"started":datetime.now().astimezone().isoformat(timespec="seconds")}
+    local_rpc = f"http://127.0.0.1:{port}"
+    try:
+        chain_raw = rpc_json(local_rpc, "eth_chainId", [])
+        chain_id = int(str(chain_raw), 16) if str(chain_raw).lower().startswith("0x") else int(chain_raw)
+        genesis = rpc_json(local_rpc, "eth_getBlockByNumber", ["0x0", False])
+        genesis_hash = str(genesis.get("hash") or "").lower() if isinstance(genesis, dict) else ""
+        process_identity = _fork_process_identity(process.pid)
+        if not genesis_hash or process_identity is None:
+            raise RuntimeError("process or genesis identity could not be established")
+    except Exception as error:
+        try:
+            process.terminate()
+        except OSError:
+            pass
+        return fail(f"Error: fork identity could not be established; fork was stopped before registration ({error}).")
+    session_material = f"{process.pid}|{process_identity['start_ticks']}|{local_rpc}|{chain_id}|{genesis_hash}"
+    state={
+        "pid":process.pid,
+        "local_rpc":local_rpc,
+        "block":block,
+        "started":datetime.now().astimezone().isoformat(timespec="seconds"),
+        "process_identity":process_identity,
+        "chain_id":chain_id,
+        "genesis_hash":genesis_hash,
+        "session_id":hashlib.sha256(session_material.encode()).hexdigest(),
+        "identity_fingerprint":hashlib.sha256(session_material.encode()).hexdigest(),
+    }
     Path(FORK_FILE).write_text(json.dumps(state,indent=4),encoding="utf-8")
     config["rpc"]=state["local_rpc"]
     save_config(config)
@@ -28447,6 +30487,10 @@ def run_project_map(config, args):
                 return fail(f"Error: no workspace project matched '{selector}'.")
 
             root = Path(selected["root"]).resolve()
+            _record_operation_impact(
+                "lk project select", "workspace-config", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+            )
             if set_workspace_selection is not None:
                 set_workspace_selection(workspace_container, root)
             active_project = root
@@ -28476,6 +30520,10 @@ def run_project_map(config, args):
         root = current_project.resolve() if current_project else audit_context.foundry_project_root()
         if workspace_container and len(candidates) == 1 and root.resolve() == workspace_container:
             root = Path(candidates[0]["root"]).resolve()
+            _record_operation_impact(
+                "lk project select", "workspace-config", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+            )
             if set_workspace_selection is not None:
                 set_workspace_selection(workspace_container, root)
 
@@ -28637,6 +30685,11 @@ def run_audit_poc(config, args):
             "A detector finding alone is not an executable exploit proof."
         )
     root = audit_context.foundry_project_root()
+    _record_operation_impact(
+        "lk poc generate", "filesystem-write",
+        boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"], irreversible=False,
+    )
     save_config(config)
     code, _paths = audit_generate_poc(
         str(root), finding, name,
@@ -28680,6 +30733,11 @@ def run_external_audit(config, args):
         slither_args.append(item)
         i += 1
     root = audit_context.foundry_project_root()
+    _record_operation_impact(
+        "lk audit pipeline", "filesystem-write",
+        boundary="LOCAL_FILESYSTEM", mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION", "CONFIGURATION_MUTATION"], irreversible=False,
+    )
     _sync_security_patterns(root, announce=True)
     # The evidence engine reads ~/.lowkey/config.json directly; persist the
     # current command context first so target/RPC changes from this invocation
@@ -29179,7 +31237,7 @@ COMMAND_HELP = {
             ("--confirm", "Explicitly request the approval prompt; ordinary sends already preview and ask unless --yes is supplied.", "lk send release 0xd9c5... --confirm"),
             ("--repeat <N>", "Preview once and ask for approval before sending the same call N times as the same selected actor, using N separate sequential transactions. Each waits for its receipt; N must be 1–100. Use --yes only for deliberate automation.", "lk send AttackTarget --repeat 10 --as attacker"),
             ("--times <N>", "Alias for --repeat; previews and asks once before N separate sequential transactions from the same selected actor (maximum 100), unless --yes is supplied.", "lk send AttackTarget --times 10 --as attacker"),
-            ("--yes", "Skip the preview display and interactive prompt, but never skip sender resolution or the read-only revert guard. Use --from <address> when Lowkey cannot derive the signing address.", "lk send release 0xd9c5... --from 0x1111111111111111111111111111111111111111 --yes"),
+            ("--yes", "Skip the ordinary preview and local confirmation prompt only. External or unknown networks still require a typed confirmation bound to the exact transaction; sender resolution and the read-only revert guard are never skipped. Use --from <address> when Lowkey cannot derive the signing address.", "lk send release 0xd9c5... --from 0x1111111111111111111111111111111111111111 --yes"),
         ],
         argument_types=[
             ("address / address payable / contract", "Pass a 0x-prefixed 20-byte address. Solidity address payable and contract-typed parameters use the same ABI address representation.", "lk send transfer 0x1111111111111111111111111111111111111111 100"),
@@ -29297,9 +31355,9 @@ COMMAND_HELP = {
         related=["lk ask", "lk read", "lk send", "lk probe"],
     ),    "probe": _help_entry(
         "Try a state-changing function with local test accounts and record whether each call succeeds or reverts.",
-        "lk probe <function> [args...] [options]",
+        "lk probe <function> [args...] [--expect-revert|--expect-success] [options]",
         "lk probe setValue 10 --value 1ether",
-        "Use it when you want to quickly try a function without writing your own test first. A probe reports what happened; it does not decide whether the behavior is safe.",
+        "Use it when you want to quickly try a function without writing your own test first. By default it records behavior without a verdict; --expect-revert or --expect-success adds an explicit security assertion.",
         forms=[
             ("lk probe <function> [args...]", "Try the function with the local actors Lowkey has configured.", "lk probe setValue 10"),
             ("lk probe <function> [args...] --actor <name>", "Try it only as the named actor.", "lk probe setValue 10 --actor Alice"),
@@ -29310,6 +31368,8 @@ COMMAND_HELP = {
             ("--as <name>", "Another spelling of --actor.", "lk probe setValue 10 --as Alice"),
             ("--value <amount>", "Attach ETH to the test call. Example: --value 1ether means msg.value is 1 ETH.", "lk probe setValue 10 --value 1ether"),
             ("--eth <amount>", "Another spelling of --value.", "lk probe setValue 10 --eth 1ether"),
+            ("--expect-revert", "Assert that every selected actor's call reverts; a passing assertion is a successful negative security check.", "lk probe upgradeTo 0x1111111111111111111111111111111111111111 --actor Mallory --expect-revert"),
+            ("--expect-success", "Assert that every selected actor's call succeeds; mutually exclusive with --expect-revert.", "lk probe owner --actor Alice --expect-success"),
         ],
         related=["lk walkthrough test", "lk changes", "lk generate test"],
     ),    "changes": _help_entry(
@@ -29518,6 +31578,7 @@ COMMAND_HELP = {
         "Use transaction mode after a send or when investigating an existing transaction. Use source mode before execution when mapping the code path and state touched by a function.",
         forms=[
             ("lk trace [<transaction-hash>]", "Replay the saved or supplied transaction and show its nested EVM call trace.", "lk trace 0x<transaction-hash>"),
+            ("lk trace <transaction-hash> --source-map", "Collect callTracer plus instruction PCs, match each frame's runtime code to current compiler artifacts, and save a hash-journal-attested source map under .audit/runtime-traces when exact evidence is available.", "lk trace 0x<transaction-hash> --source-map"),
             ("lk trace source <Contract.function>", "Open the source relationship view for one Solidity function; this is static source analysis, not a transaction replay.", "lk trace source Vault.withdraw --detail all"),
             ("lk last trace", "Trace the latest transaction saved for this project and target.", "lk last trace"),
         ],
@@ -29552,6 +31613,7 @@ COMMAND_HELP = {
             ("--decode-internal", "Ask Cast to decode internal calls where metadata is available.", "lk trace --decode-internal"),
             ("--trace-printer <value>", "Pass a trace display setting to Cast; see cast run --help for supported values.", "lk trace --trace-printer pretty"),
             ("--grep <text>", "Show only trace lines containing the supplied text.", "lk trace --grep transfer"),
+            ("--source-map", "Opt in to instruction-level trace collection and exact runtime-to-Solidity source mapping. Requires debug_traceTransaction callTracer and structLogs, current source/build-info, and unchanged runtime code across the parent and execution block. It is not a vulnerability verdict and cannot be combined with --grep.", "lk trace 0x... --source-map"),
         ],
         related=["lk receipt", "lk tx", "lk link", "lk trace source"],
     ),
@@ -29629,11 +31691,12 @@ COMMAND_HELP = {
     "poc": _help_entry("Generate an exploit candidate only from exact calldata and an explicit measurable impact assertion.", "lk poc --calldata 0x... --impact-assertion '<boolean condition>' [--function SIGNATURE]", "lk poc --function withdraw() --calldata 0x... --impact-assertion 'attackerAfter > attackerBefore'", "A detector finding alone is not a PoC. Generated candidates remain unvalidated until run against the intended target and state.", related=["lk finding", "lk export"]),
     "verification": _help_entry(
         "Check which test/verification engines fit this project, or run a controlled multi-engine campaign from a JSON file.",
-        "lk verification <engines|run|correlate|investigate> ... (short alias: lk verify)",
+        "lk verification <engines|composite|run|correlate|investigate> ... (short alias: lk verify)",
         "lk verification engines --json",
-        "Use engines first to see what is installed and compatible. Use run when you have a campaign manifest that names the test kind, tool settings, and resource budget.",
+        "Use engines first to see what is installed and compatible. Use composite when you explicitly want an external composite auditor such as MIESC; use run for Lowkey-native verification campaigns.",
         forms=[
             ("lk verification engines [--json]", "List available engines and which test types they support. Add --json when another tool or script will read the result.", "lk verify engines --json"),
+            ("lk verification composite status|plan|run [options]", "Inspect or explicitly invoke an optional composite auditor such as MIESC. It is kept separate because it may rerun native tools; run requires overlap acknowledgement and full mode needs a second confirmation.", "lk verify composite plan --mode scan --target src"),
             ("lk verification run <manifest.json> [options]", "Run the engines selected by the campaign manifest one at a time, within the declared budget.", "lk verify run .audit/verification/campaign.json --profile balanced"),
             ("lk verification correlate <campaign-report.json> [options]", "Join engine outcomes and attach repeat-safe evidence to an existing signal. A failing test is not automatically a confirmed vulnerability.", "lk verify correlate .audit/verification/campaign.json --signal SLITHER-XXXXXXXXXX"),
             ("lk verification investigate <SIGNAL_ID> [options]", "Generate and execute a narrowly supported test from an existing access-control finding, then attach the test outcome to the same signal.", "lk verify investigate SLITHER-XXXXXXXXXX"),
@@ -29647,6 +31710,51 @@ COMMAND_HELP = {
                 options=[
                     ("--json", "Print the inventory as machine-readable JSON instead of a human-readable list.", "lk verification engines --json"),
                 ],
+            ),
+            "composite": _help_entry(
+                "Inspect or run an optional composite audit provider separately from Lowkey-native verification engines.",
+                "lk verification composite <status|plan|run> [options]",
+                "lk verification composite plan --mode scan --target src",
+                "MIESC is not installed automatically. It can repeat Slither or other native-tool work, so run requires --acknowledge-overlap. The heavier full mode additionally requires --confirm-full. Lowkey never invokes MIESC fix/remediate.",
+                children={
+                    "status": _help_entry(
+                        "Show whether MIESC is installed and the modes Lowkey can explicitly invoke.",
+                        "lk verification composite status [--json]",
+                        "lk verification composite status",
+                        "Read-only inventory; does not install, contact, or execute MIESC.",
+                        options=[
+                            ("--json", "Emit the provider inventory as machine-readable JSON.", "lk verification composite status --json"),
+                        ],
+                    ),
+                    "plan": _help_entry(
+                        "Preview the exact MIESC command, target, and report path without launching it.",
+                        "lk verification composite plan --mode <scan|quick|full> --target <path> [--workspace <dir>] [--json]",
+                        "lk verification composite plan --mode scan --target src",
+                        "Plan is read-only. It shows overlap risk and whether the full-audit confirmation will be required.",
+                        options=[
+                            ("--mode <scan|quick|full>", "Select the bounded scan, quick audit, or heavier full audit mode.", "lk verification composite plan --mode scan --target src"),
+                            ("--target <path>", "Choose the Solidity source file or source directory to inspect.", "lk verification composite plan --mode scan --target src/Vault.sol"),
+                            ("--workspace <dir>", "Set the project workspace used for configuration and dependency discovery. Defaults to the active project.", "lk verification composite plan --mode scan --target src --workspace ."),
+                            ("--json", "Emit the proposed command and plan as machine-readable JSON.", "lk verification composite plan --mode scan --target src --json"),
+                        ],
+                    ),
+                    "run": _help_entry(
+                        "Run one explicitly selected MIESC composite scan and preserve its JSON report hash and parent provenance.",
+                        "lk verification composite run --mode <scan|quick|full> --target <path> --acknowledge-overlap [--confirm-full] [--workspace <dir>] [--timeout <seconds>] [--max-memory <MiB>] [--json]",
+                        "lk verification composite run --mode scan --target src/Vault.sol --acknowledge-overlap",
+                        "This does not run as part of a native verification campaign. Full mode requires --confirm-full; MIESC fix/remediate commands are not exposed.",
+                        options=[
+                            ("--mode <scan|quick|full>", "Select the bounded scan, quick audit, or heavier full audit mode.", "lk verification composite run --mode scan --target src/Vault.sol --acknowledge-overlap"),
+                            ("--target <path>", "Choose the Solidity source file or source directory to inspect.", "lk verification composite run --mode scan --target src/Vault.sol --acknowledge-overlap"),
+                            ("--acknowledge-overlap", "Confirm that MIESC may rerun tools already present in Lowkey's native toolchain.", "lk verification composite run --mode scan --target src/Vault.sol --acknowledge-overlap"),
+                            ("--confirm-full", "Separately acknowledge the heavier full multi-layer audit. Required only for --mode full.", "lk verification composite run --mode full --target src/Vault.sol --acknowledge-overlap --confirm-full"),
+                            ("--workspace <dir>", "Set the project workspace used for configuration and dependency discovery. Defaults to the active project.", "lk verification composite run --mode scan --target src --workspace . --acknowledge-overlap"),
+                            ("--timeout <seconds>", "Set the maximum wall-clock duration for this MIESC run. Default: 300 seconds.", "lk verification composite run --mode quick --target src/Vault.sol --acknowledge-overlap --timeout 600"),
+                            ("--max-memory <MiB>", "Set the memory ceiling for the MIESC process group when supported by the host.", "lk verification composite run --mode quick --target src/Vault.sol --acknowledge-overlap --max-memory 2048"),
+                            ("--json", "Emit the execution result and evidence references as machine-readable JSON.", "lk verification composite run --mode scan --target src/Vault.sol --acknowledge-overlap --json"),
+                        ],
+                    ),
+                },
             ),
             "run": _help_entry(
                 "Run a serial verification campaign from a JSON manifest and save the full report.",
@@ -30109,7 +32217,18 @@ COMMAND_HELP = {
     "status": _help_entry("Show active target, RPC, actor, ABI, last transaction, and open signals.", "lk status", "lk status", "Use it whenever you are unsure what Lowkey is currently pointing at.", related=["lk context", "lk target"]),
     "recon": _help_entry("Quickly inspect a live target for balance/code/nonce and proxy hints.", "lk recon", "lk recon", "Use it as a first-pass sanity check.", related=["lk info", "lk proxy"]),
     "deployments": _help_entry("List deployment history discovered in the current project; this command does not deploy contracts.", "lk deployments", "lk deployments", "Use it to find addresses from previous deployment runs. Use lk deploy or lk lab when you want to deploy a contract now.", related=["lk deploy", "lk target auto", "lk lab"]),
-    "clone": _help_entry("Clone and onboard a repository for auditing.", "lk clone <repo> [dir] [options]", "lk clone https://github.com/example/protocol", "Use it when starting work on a repository that is not onboarded yet.", related=["lk build", "lk audit", "lk lab"]),
+    "clone": _help_entry(
+        "Clone a repository and identify its project type without executing its code.",
+        "lk clone <repo> [dir] [options]",
+        "lk clone https://github.com/example/protocol",
+        "Use it to bring a repository into the workspace safely. Review its manifests before explicitly running build, audit or deployment workflows.",
+        forms=[
+            ("lk clone <repo> [dir]", "Fetch the repository and declared Git submodules. Does not run project build/test scripts, plugins, audit checks or deployments.", "lk clone https://github.com/example/protocol ./protocol"),
+            ("lk clone <repo> --depth N", "Limit root repository history while fetching its source.", "lk clone https://github.com/example/protocol --depth 1"),
+            ("lk clone <repo> --no-cache", "Avoid Lowkey's reusable repository/submodule object cache.", "lk clone https://github.com/example/protocol --no-cache"),
+        ],
+        related=["lk project", "lk build", "lk audit", "lk lab"],
+    ),
     "doctor": _help_entry("Check environment health and installed security/verification tools. Use --verbose for the complete diagnostic report.", "lk doctor [--verbose]", "lk doctor --verbose", "Use it before debugging higher-level audit behavior when the toolchain may be the problem.", related=["lk self-test"]),
     "self-test": _help_entry("Run Lowkey's built-in regression checks.", "lk self-test", "lk self-test", "Use it after changing Lowkey itself."),
     "interface": _help_entry("Inspect interface-related ABI/contract information.", "lk interface [args...]", "lk interface IERC20", "Use it when investigating interface calls or contract boundaries.", related=["lk deps", "lk selectors"]),
@@ -30314,7 +32433,7 @@ COMMAND_HELP.update({
     ),
     "probe": _help_entry(
         "Try a state-changing function with local test accounts and record whether each call succeeds or reverts.",
-        "lk probe <function> [args...] [options]",
+        "lk probe <function> [args...] [--expect-revert|--expect-success] [options]",
         "lk probe setValue 10 --value 1ether",
         "Use it to quickly try a function without writing a test first. A probe reports behavior; it does not decide whether that behavior is safe.",
         forms=[
@@ -30325,6 +32444,8 @@ COMMAND_HELP.update({
         options=[
             ("--actor <name> / --as <name>", "Run the test only as this named local actor.", "lk probe setValue 10 --as Alice"),
             ("--value <amount> / --eth <amount>", "Attach ETH to the test call as msg.value. For example, --value 1ether means msg.value is 1 ETH.", "lk probe contribute --value 1ether"),
+            ("--expect-revert", "Assert that every selected actor's call reverts; a passing assertion is a successful negative security check.", "lk probe upgradeTo 0x1111111111111111111111111111111111111111 --actor Mallory --expect-revert"),
+            ("--expect-success", "Assert that every selected actor's call succeeds; mutually exclusive with --expect-revert.", "lk probe owner --actor Alice --expect-success"),
         ],
         argument_types=ABI_CALL_ARGUMENT_TYPES,
         related=["lk walkthrough test", "lk changes", "lk generate test"],
@@ -31382,7 +33503,7 @@ def _apply_command_help_audit_catalog():
         },
         "clone": {
             "forms": [
-                ("lk clone <repository> [directory] [options]", "Clone a repository, detect its project type, build it, run the connected audit and prepare a local lab when supported.", "lk clone Toji254/foundry-lowkey"),
+                ("lk clone <repository> [directory] [options]", "Clone a repository and identify its type without running project scripts, builds, audits, dependency installers or deployments. Run those steps explicitly after inspecting the project.", "lk clone Toji254/foundry-lowkey"),
                 ("lk clone <repository> --depth <N>", "Use a shallow clone with the requested history depth.", "lk clone Toji254/foundry-lowkey --depth 5"),
                 ("lk clone <repository> --full", "Fetch full repository history instead of the default shallow clone.", "lk clone Toji254/foundry-lowkey --full"),
             ],
@@ -31644,7 +33765,7 @@ def _apply_command_help_audit_catalog():
             forms=[
                 ("lk lab network create --name <name> [--chain-id <id>] [--fork-url <url>] [--fork-block <n>]", "Start a new Lowkey-owned Anvil session with an independent account seed.", "lk lab network create --name local-dev"),
                 ("lk lab network list", "List sessions owned by this project and identify the active one.", "lk lab network list"),
-                ("lk lab network status <name>", "Verify process ownership, RPC health, chain ID and genesis identity.", "lk lab network status local-dev"),
+                ("lk lab network status [name]", "Verify the named session, or the active session when name is omitted.", "lk lab network status local-dev"),
                 ("lk lab network use <name>", "Select one healthy owned session for existing Lowkey RPC-consuming commands.", "lk lab network use attack-lab"),
                 ("lk lab network stop <name>", "Gracefully stop only the exact process instance Lowkey created and still owns.", "lk lab network stop attack-lab"),
             ],
@@ -31656,6 +33777,16 @@ def _apply_command_help_audit_catalog():
             ],
             related=["lk actor", "lk actors", "lk status", "lk deployments"],
         )
+        network_options = network_child.setdefault("options", [])
+        for option in [
+            ("create --name <name>", "Required. Names the new project-scoped session.", "lk lab network create --name local-dev"),
+            ("--chain-id <id>", "Optional chain ID; defaults to 31337. Decimal and 0x-prefixed integers are accepted.", "lk lab network create --name local-dev --chain-id 31337"),
+            ("--fork-url <url>", "Optional upstream RPC to fork.", "lk lab network create --name fork-lab --fork-url https://rpc.example"),
+            ("--fork-block <n>, --fork-block-number <n>", "Optional upstream block to pin; requires --fork-url.", "lk lab network create --name fork-lab --fork-url https://rpc.example --fork-block 19000000"),
+            ("status [name]", "The name is optional; when omitted, reports the selected managed session.", "lk lab network status"),
+        ]:
+            if option not in network_options:
+                network_options.append(option)
         network_child["children"] = {
             "create": _help_entry(
                 "Create and activate a new Lowkey-owned Anvil network session.",
@@ -31709,8 +33840,21 @@ def _apply_command_help_audit_catalog():
 
         lab_entry["summary"] = "Select or deploy a local audit-lab contract without confusing the project root with the source directory being audited."
         lab_entry["use"] = "Use this when a repository contains multiple contracts or when you are auditing a nested package and need the correct contract selected."
-        lab_entry["usage"] = "lk lab [--generic <ContractName>] [--scope <path|project>] [--source <file>]"
+        lab_entry["usage"] = (
+            "lk lab [Contract] | lk lab --generic [Contract] | "
+            "lk lab --artifact <Contract> | lk lab --scope <path|project> | "
+            "lk lab --source <file> | lk lab stop | lk lab network ..."
+        )
         lab_entry["example"] = "lk lab --generic OrderBook --scope contracts/core"
+        parent_options = lab_entry.setdefault("options", [])
+        for option in [
+            ("--artifact <Contract>", "Deploy the exact compiled artifact named; it is mutually exclusive with --generic.", "lk lab --artifact OrderBook"),
+            ("--scope <path|project>", "Choose the target-discovery directory; defaults to the invocation directory.", "lk lab --scope contracts/core --generic OrderBook"),
+            ("--source <file>", "Restrict target discovery to one project-relative Solidity/Vyper source file.", "lk lab --source contracts/core/OrderBook.sol --generic OrderBook"),
+            ("--forge [Contract]", "Backward-compatible alias for --generic; retained for existing scripts.", "lk lab --forge OrderBook"),
+        ]:
+            if option not in parent_options:
+                parent_options.append(option)
         scoped_forms = [
             ("lk lab", "Auto-select one deployable first-party contract from the current invocation directory when it is a valid application scope.", "cd contracts/core && lk lab"),
             ("lk lab --generic OrderBook", "Select the exact named deployable contract. If it is not in the active scope, Lowkey fails closed instead of substituting another contract.", "lk lab --generic OrderBook"),
@@ -31872,8 +34016,6 @@ def _rewrite_native_help_references(entries, prefix=()):
 _rewrite_native_help_references(COMMAND_HELP)
 
 HELP_ALIASES = {
-    "cheats": "cheat",
-    "cheatsheet": "cheat",
     "walk": "walkthrough",
     "graph": "project",
     "signals": "findings",
@@ -31888,24 +34030,18 @@ HELP_ALIASES = {
     "investigation": "focus",
     "try": "probe",
     "statediff": "state-diff",
-    "state_diff": "state-diff",
     "map": "mapping",
-    "hotspots": "seams",
-    "target-list": "targets",
-    "actor-list": "actors",
     "erc20": "token",
     "resolve": "ens",
     "lookup": "ens",
     "decode-event": "event",
-    "decode-calldata": "calldata",
     "returns": "decode",
     "error": "decode-error",
 }
 
-# Aliases not otherwise given their own page still get the canonical command help.
-for _alias, _canonical in HELP_ALIASES.items():
-    if _canonical in COMMAND_HELP:
-        COMMAND_HELP.setdefault(_alias, COMMAND_HELP[_canonical])
+# Compatibility aliases resolve to canonical help and dispatch handlers. They
+# intentionally do not get duplicate entries in COMMAND_HELP, which is the
+# canonical public command registry and source for the command inventory.
 
 def _canonical_help_command(command):
     return HELP_ALIASES.get(str(command or "").strip().lower(), str(command or "").strip().lower())
@@ -31963,7 +34099,7 @@ _PROXY_HELP_GUIDES = {
             ("lk proxy", "Compare the admin result with implementation, beacon, clone and application-governor evidence.", "lk proxy"),
         ],
         "notes": [
-            ("Zero or missing admin", "A zero or missing admin address is not proof that the target is not a proxy; UUPS proxies commonly do not use a separate transparent-proxy admin slot.", "lk admin"),
+            ("Zero or missing admin", "A zero or missing admin address is not proof that upgrades are unprivileged. UUPS proxies commonly use implementation authorization instead of a separate ProxyAdmin; run lk proxy audit to inspect proxy-context owner candidates and remaining evidence gaps.", "lk admin"),
             ("Application governor", "A contract's gov() or owner() value is an application access-control role, not automatically the EIP-1967 proxy admin.", "lk admin"),
             ("Unsupported patterns", "If the selected target uses a custom upgrade mechanism, Lowkey may not be able to resolve its controller from standard proxy slots.", "lk admin"),
         ],
@@ -31972,10 +34108,11 @@ _PROXY_HELP_GUIDES = {
 }
 _PROXY_HELP_GUIDES["proxy"].update({
     "summary": "Evidence-first proxy reconnaissance, upgrade-surface review and storage-layout validation.",
-    "usage": "lk proxy [inspect|audit|plan|campaign|history|validate|simulate] [address] [options]",
+    "usage": "lk proxy [inspect|audit|trace|plan|campaign|history|validate|simulate] [address] [options]",
     "example": "lk proxy audit 0x... --rpc-url $FOUNDRY_ETH_RPC_URL",
     "forms": [
         ("Inspect runtime architecture", "Pin RPC reads to one block and inspect ERC-1967 slots, beacon behavior, ERC-1167 clones, Diamond Loupe data and delegatecall candidates.", "lk proxy inspect 0xTarget"),
+        ("Verify one runtime selector", "Execute a read-only debug_traceCall and verify whether this exact calldata/caller/value reaches the expected implementation through a DELEGATECALL frame.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller"),
         ("Audit investigation leads", "Combine runtime observations with local ABI/source signals and write a JSON evidence report. Signals are not vulnerability verdicts.", "lk proxy audit 0xTarget"),
         ("Generate attack plan", "Create architecture-specific, not-executed proxy hypotheses for later target-specific Foundry adapters.", "lk proxy plan 0xTarget"),
         ("Reconstruct upgrade history", "Read bounded EIP-1967 Upgraded, BeaconUpgraded and AdminChanged events, then reconcile the latest observed events with current slots.", "lk proxy history 0xTarget --from-block 18000000"),
@@ -31985,7 +34122,11 @@ _PROXY_HELP_GUIDES["proxy"].update({
     ],
     "options": [
         ("--rpc-url <url>", "Use an explicit RPC endpoint for read-only inspection.", "lk proxy inspect 0xTarget --rpc-url $FOUNDRY_ETH_RPC_URL"),
-        ("--block <number>", "Inspect a historical block number when the RPC supports historical state.", "lk proxy inspect 0xTarget --block 19000000"),
+        ("--block <number>", "Inspect or trace against a historical block number when the RPC supports historical state.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller --block 19000000"),
+        ("--calldata <hex>", "Exact selector and encoded calldata for a read-only runtime trace.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller"),
+        ("--from <address>", "Caller used by debug_traceCall; required so routing is scoped to a known caller.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller"),
+        ("--value <wei>", "Native value attached to the simulated call; defaults to zero.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller --value 1000000000000000"),
+        ("--implementation <address>", "Expected implementation to compare with the actual DELEGATECALL target; otherwise use the implementation resolved from proxy evidence.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller --implementation 0xImpl"),
         ("--from-block <number>", "Start a bounded EIP-1967 event-history scan (required by the history action).", "lk proxy history 0xTarget --from-block 18000000"),
         ("--to-block <number>", "End the event-history scan at this pinned block; defaults to latest.", "lk proxy history 0xTarget --from-block 18000000 --to-block 19000000"),
         ("--json", "Print the structured evidence report or storage diff as JSON.", "lk proxy audit 0xTarget --json"),
@@ -32007,6 +34148,23 @@ _PROXY_HELP_GUIDES["proxy"].update({
                 ("--verbose", "Show slot details, upgrade signals and review warnings.", "lk proxy inspect 0xTarget --verbose"),
             ],
             related=["lk recon", "lk implementation", "lk admin"],
+        ),
+        "trace": _help_entry(
+            "Verify actual runtime routing for one selector using the RPC's debug_traceCall callTracer.",
+            "lk proxy trace <address> (--calldata 0x... --from <caller> [--value WEI] | --tx-hash 0x... --implementation ADDRESS) [--rpc-url URL] [--block N] [--json]",
+            "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller",
+            "A successful result proves only the exact tested calldata, caller, value and pinned block reached the expected implementation. Use --tx-hash with --implementation to trace one already-mined transaction. Both trace modes are read-only; Lowkey does not submit or persist state.",
+            options=[
+                ("--calldata <hex>", "Full even-length encoded calldata, including the 4-byte selector; used with --from for debug_traceCall.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller"),
+                ("--tx-hash <hash>", "Trace one already-mined transaction using debug_traceTransaction or Parity trace_transaction; pair it with --implementation.", "lk proxy trace 0xProxy --tx-hash 0xTransactionHash --implementation 0xImpl"),
+                ("--from <address>", "Explicit call sender. Required to avoid silently guessing caller-dependent routing.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller"),
+                ("--value <wei>", "Native value attached to the simulated call; defaults to zero.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller --value 1000000000000000"),
+                ("--implementation <address>", "Optional expected implementation address. Defaults to the implementation resolved by proxy inspection.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller --implementation 0xImpl"),
+                ("--rpc-url <url>", "Select an RPC that supports debug_traceCall with callTracer.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller --rpc-url http://127.0.0.1:8545"),
+                ("--block <number>", "Pin the trace to a historical state block when supported by the provider.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller --block 19000000"),
+                ("--json", "Emit the full routing and trace evidence as JSON.", "lk proxy trace 0xProxy --calldata 0x12345678 --from 0xCaller --json"),
+            ],
+            related=["lk proxy inspect", "lk proxy audit", "lk trace"],
         ),
         "audit": _help_entry(
             "Run proxy reconnaissance plus local ABI/source investigation leads.",
@@ -32206,7 +34364,7 @@ _PROXY_HELP_GUIDES = {
             ("lk proxy", "Compare the admin result with implementation, beacon, clone and application-governor evidence.", "lk proxy"),
         ],
         "notes": [
-            ("Zero or missing admin", "A zero or missing admin address is not proof that the target is not a proxy; UUPS proxies commonly do not use a separate transparent-proxy admin slot.", "lk admin"),
+            ("Zero or missing admin", "A zero or missing admin address is not proof that upgrades are unprivileged. UUPS proxies commonly use implementation authorization instead of a separate ProxyAdmin; run lk proxy audit to inspect proxy-context owner candidates and remaining evidence gaps.", "lk admin"),
             ("Application governor", "A contract's gov() or owner() value is an application access-control role, not automatically the EIP-1967 proxy admin.", "lk admin"),
             ("Unsupported patterns", "If the selected target uses a custom upgrade mechanism, Lowkey may not be able to resolve its controller from standard proxy slots.", "lk admin"),
         ],
@@ -32524,339 +34682,156 @@ def _render_command_help(path):
 
 def print_help():
     print(r"""
-LOWKEY — SECURITY & AUDIT CONSOLE
-=======================================
+LOWKEY — SMART CONTRACT SECURITY WORKSPACE
+==========================================
 
 START HERE
-  lk -h / lk --help                  Show the full command catalog.
-  lk <command> --h                  Show friendly help for that command.
-  lk <command> <subcommand> --h     Drill into the next command level.
-                                   Example: lk walkthrough test --h
-  lk doctor                          Check Python, Forge, Cast, Anvil, and optional tools.
-  lk build                           Compile the current Foundry project.
-  lk test                            Run the project's Forge tests.
-  lk lab                             Reuse a detected Anvil or start a project-local audit lab.
-  lk deploy [Contract]               Deploy a contract using the generic ABI/constructor-prompt path.
-  lk lab --ai-review                 Add an optional, unverified protocol review.
-  lk status --ai                    Explain status output, risks, and what to inspect next.
-  lk send --ai                      Keep normal send behavior, then explain the result and evidence gaps.
-  lk test --ai                      Interpret test output and suggest the next verification step.
-  lk ai run "investigate why withdrawal reverts"  Plan/approve read-only checks and interpret results.
-  lk ai --h                          Show AI commands, settings, examples, and safety notes.
-  lk ai status                       Show optional AI provider status.
-  lk ai guide / lk ai lazy            Set the saved default for AI failure help.
-  lk build --guide / --lazy           Override AI failure help for this build only.
-  lk test --guide / --lazy            Override AI failure help for this test command only.
-  lk walkthrough --guide / --lazy     Override AI failure help for this walkthrough only.
-  Use 'lk <command> --h' to see flags supported by that command.
-  lk memory status                   Inspect native project/global experience memory.
-  lk target auto                     Pick the latest usable deployed target.
-  lk status                          See target, RPC, actor, ABI, and last transaction.
-  lk walkthrough --auto              Understand the whole protocol by executing a local flow.
-  lk audit                           Run the interactive audit workflow.
-  lk benchmark                       Run deterministic source-triage regression checks.
-  lk break                           Aggressively attack the current target/function in a local Anvil/Forge lab.
-  lk q                              Get the next auditor-mindset question from current evidence.
-  lk questions                      See the compact question frontier across the project.
-  lk import                         Browse/import Solidity declarations and source files.
-  lk cheat                          Read-only Solidity learning dictionary.
-  lk cheat mapping                  Explain mappings with a real contract example.
-  lk cheat arrays-mappings           Explain arrays + mappings together.
-  lk cheat require                  Explain require(condition, "message") structure.
-  lk cheat fallback                 Explain fallback() step by step.
-  lk cheat receive                  Explain receive() step by step.
-  lk cheat interface                Explain interfaces step by step.
-  lk cheat symbols                  Show Solidity symbols/operators at a glance.
-  lk compare for while do-while     Compare loop forms.
-  lk connect structs mappings arrays Connect concepts inside one contract lab.
-  lk expression "balances[...]"     Read one Solidity expression.
-  lk practice mapping               Predict behavior before executing.
-  lk confused calldata              Compare commonly confused terms.
-  lk patterns                       Show recurring Solidity patterns.
+  lk doctor                         Check Lowkey and the available toolchain.
+  lk project                        Understand the project, contracts and dependencies.
+  lk lab                            Reuse or prepare a project-local audit network.
+  lk lab [Contract] --ai-review     Optional, unverified AI protocol review; native setup remains authoritative.
+  lk status                         See the selected network, target, actor and evidence.
+  lk functions                      Discover the selected contract's callable surface.
+  lk read <function> [args...]      Make a read-only contract call.
+  lk send <function> [args...] --preview  Simulate a transaction; nothing is broadcast.
+  lk build                          Compile the current Foundry project.
+  lk test                           Run the project's Foundry tests.
+  lk audit                          Open the audit workflow and evidence dashboard.
 
 FIRST 10 MINUTES
-  1. Start Anvil:                  anvil
-  2. Compile:                      lk build
-  3. Build the local lab:          lk lab
-  4. See what Lowkey selected:      lk status
-  5. See the project/system map:    lk project
-                                     lk project 2
-                                     lk system
-  6. Understand the flow:           lk walkthrough --auto --steps 6
-  7. List the attack surface:      lk functions
-                                     lk risk
-  8. Try a read safely:             lk read <function> [args]
-  9. Preview a transaction:         lk send <function> [args] --preview
- 10. Inspect what happened:         lk trace
+  1. Check readiness:               lk doctor
+  2. Understand the project:        lk project
+  3. Prepare a local lab:           lk lab
+     Lowkey reuses a suitable local node or starts its own; do not start Anvil manually first.
+  4. Confirm the selected context:  lk status
+  5. Inspect the contract surface:  lk functions
+  6. Make a safe read:              lk read <function> [args...]
+  7. Preview a state change:        lk send <function> [args...] --preview
+  8. Run the existing tests:        lk test
+  9. Review the audit frontier:     lk q
+ 10. Follow execution evidence:     lk trace
 
-COMMON TERMS
-  <address>   20-byte contract or wallet address, e.g. 0x1111...1111
-  <name>      Friendly name you gave to an actor or target, e.g. Alice or vault
-  <Contract>  Solidity contract name, e.g. Vault
-  <function>  Solidity function name, e.g. withdraw
-  <file>      Source file, e.g. src/<SourceFile>.sol
-  <dir>       Folder, e.g. src
-  <slot>      Number used to locate saved contract data, e.g. 3
-  <key>       Value used to look up one mapping entry, often an address
-  <tx>        64-character transaction ID (transaction hash)
-  identifier  A value a contract uses to distinguish one record from another, such as an ID or mapping key. Solidity does not make an identifier unique automatically.
-  <rpc>       Address of the Ethereum node Lowkey talks to, e.g. http://127.0.0.1:8545
-  transaction An action sent to a contract that can change its saved data or move ETH
-  receipt     A record showing whether a transaction worked, how much gas it used, and what events it produced
-  storage     Data saved inside the contract
-  revert      The contract rejected the call; its state changes were undone
-  payable     A function marked so it can receive ETH
-  msg.value   The amount of ETH attached to the current call
-  trace       A step-by-step record of what the transaction did inside the Ethereum virtual machine
-  Anvil       A local Ethereum test network used for safe experiments
+THE MAIN WORKFLOWS
+  Project understanding
+    lk project                       Project map, contracts and dependencies.
+    lk system                        Reusable system/deployment manifest.
+    lk link                          Navigate source relationships and call paths.
+    lk link Vault --depth 2          Focus source relationships on one contract.
+    lk link --only calls|storage|reads|writes|imports|assets  Filter graph relationships.
+    lk rg <pattern> [path]           Search source and retain evidence.
 
-PROJECT / TARGET SETUP
-  lk target <address>               Select a contract. Example: lk target 0x...
-  lk target <name> <address>        Save + select a named target. Example: lk target vault 0x...
-  lk target list                    List saved targets.
-  lk target auto [name]             Use a recent deployment. Example: lk target auto vault
-  lk use <name|number>              Switch to a saved target. Example: lk use vault
-  lk deploy [Contract]               Deploy a contract now; equivalent to lk lab --generic.
-  lk deploy --artifact <Contract>    Deploy the exact compiled artifact named.
-  lk deployments                    List deployment history only; does not deploy.
-  lk clone <repo> [dir] [options]   Clone/prepare a project for auditing.
-  lk projects                       Show projects found inside the current workspace.
-  lk project [number|path]          Show project identity, coverage and architecture.
-  lk lab [Contract]                 Set up a realistic local lab automatically.
-  lk lab [Contract] --ai-review     Add an optional source-grounded AI protocol review.
-  lk lab --generic [Contract]      Deploy a contract directly and enter constructor values.
-  lk lab --artifact <Contract>     Deploy this exact compiled contract.
-  lk lab stop                      Stop the local Anvil instance started by Lowkey.
-  lk rpc <url>                      Set RPC manually. Example: lk rpc http://127.0.0.1:8545
-  lk rpc set <name> <url>           Save an RPC profile.
-  lk rpc use <name>                 Select an RPC profile.
-  lk wallet list                    List signer profiles.
-  lk wallet set-env <name> <ENV>    Use a private key from an environment variable.
-  lk actor                          Show current actor/accounts.
-  lk actor <index> <name>           Name an Anvil account (1+; account 0 is reserved). Example: lk actor 1 Alice
-  lk actor reset [1|2]              Clear selection; 2 removes saved Anvil actor profiles only.
-  lk actors                         List available Anvil actors.
-  lk impersonate <address> [name]   Use an existing account on a local fork.
-  lk as <actor> <command> [args]    Run one command as another actor.
-                                   ABI functions can be used directly, e.g. lk as Bob acceptEscrow @firstEscrow.
+  Contract interaction
+    lk functions / lk fn             Discover functions and their properties.
+    lk ask <function>                Understand inputs before calling a function.
+    lk wizard <function>             Prepare a guided read, send or calldata operation.
+    lk read <function> [args...]     Read without changing contract state.
+    lk send <function> [args...]     Preview first; confirmation is required to broadcast.
+    lk actor 1 Alice                 Select an unlocked local actor by account index.
+    lk as Alice read owner           Run one command in a temporary actor context.
 
-UNDERSTAND THE PROJECT
-  lk project [json]                Explain the project and dependency graph in plain English.
-                                   Use 'lk graph' as the same command; add 'json' for raw machine data.
-                                   Example: lk project
-  lk system [json]                 Build/show the reusable system bootstrap manifest.
-                                   Example: lk system
-  lk info                          Show target, bytecode, ABI, proxy information.
-  lk recon                         Quick contract reconnaissance: balance/code/nonce.
-  lk functions [query]             List contract functions. Example: lk functions
-  lk fn [query]                    Find/list functions. Example: lk fn withdraw
-  lk fn -h                         Explain function-search syntax.
-  lk ask <function>                Show function inputs. Example: lk ask deposit
-  lk wizard <function> [values...] [call|send|encode] Interactive argument helper; return values shown after successful sends when available.
-  lk layout <Contract>             Show Forge storage layout.
-  lk deps [src]                    Show imports/inheritance. Example: lk deps
-  lk link [Target]                 Browse or inspect Solidity source relationships. Example: lk link Vault.withdraw
-  lk trace source <Contract.function> Trace static source calls/effects; distinct from replaying a transaction.
-  lk scan [src]                    Find high-signal Solidity review markers. Example: lk scan src
-  lk seams [hotspots]              Show audit hotspots.
-  lk risk                          Show ABI-level review-surface hints.
-  lk gas <function> [args]         Estimate gas. Example: lk gas withdraw
-  lk slither [args...]             Run Slither through Lowkey's reporter.
-  lk rg <pattern> [path]           Search source and save evidence. Example: lk rg "delegatecall" src
+  Proxy and upgrade intelligence
+    lk proxy audit [address]         Inspect architecture, routing and upgrade-authority evidence.
+    lk implementation                Resolve a supported implementation address.
+    lk admin                         Inspect a separate EIP-1967 ProxyAdmin when present.
+    A missing ProxyAdmin does not mean a UUPS proxy has no upgrade authority.
 
-INTERACT WITH CONTRACTS
-  lk read <function> [args]        Read without changing state; @savedId works for matching ABI inputs.
-                                   Example: lk read EscrowID @firstEscrow
-  lk balance [address|name]        Check native ETH held by a contract or wallet. Example: lk balance vault
-  lk send <function> [args]        Send a transaction. Example: lk send withdraw --preview
-  lk send ... --preview            Encode/check without sending.
-  lk send ... --confirm            Preview, then ask before sending.
-  lk c <function> [args]           Short read alias. Example: lk c balanceOf <address>
-  lk s <function> [args]           Short send alias. Example: lk s withdraw --preview
-  lk st <slot>                     Short selected-target raw-storage alias.
-  lk encode <function> [args]      Build calldata. Example: lk encode withdraw
-  lk decode <function> <data>      Decode return data.
-  lk decode-error <data>           Decode a custom error.
-  lk event <sig> <data> [topics]   Decode event data.
-  lk raw <cast-command> [args]     Run a raw Cast command when Lowkey has no nicer wrapper.
+  Storage and state
+    lk layout                        Inspect compiler storage layout.
+    lk mapping                       Discover mappings and inspect a known key.
+    lk array                         Inspect arrays and selected elements.
+    lk storage <slot> [slot ...]     Read raw storage words.
+    lk snapshot / lk diff            Save and compare storage snapshots.
+    lk changes <function> [args...]  Simulate and inspect state changes.
+
+  Transaction forensics
+    lk tx [hash]                     Inspect transaction input and metadata.
+    lk receipt [hash]                Inspect the mined result and events.
+    lk trace [hash]                  Replay execution and inspect the call tree.
+    lk logs [args...]                Query logs and optionally decode events.
+    lk replay <hash>                 Explicit transaction replay.
+
+  Audit, testing and evidence
+    lk audit run                     Run the evidence pipeline.
+    lk audit --checks                Run the static audit checks without a full campaign.
+    lk probe <function> [args...]    Record behavior or assert expected success/revert.
+    lk fuzz / lk invariant           Run Foundry fuzz and invariant tests.
+    lk verification                 Run bounded verification campaigns.
+    lk finding / lk findings         Record and review security findings.
+    lk questions                     Browse the audit question queue and evidence gaps.
+    lk workflow [start|status|next|note|done|reset]
+                                     Track the five human audit phases.
+    lk workflow --h                  Explain workflow actions and evidence rules.
+    lk walkthrough --h               Learn the protocol by following execution.
+    lk walkthrough teaches execution behavior; lk workflow tracks the five audit phases.
+    lk benchmark                     Run deterministic source-triage regression checks.
+    lk poc                           Prepare a proof-of-concept candidate with explicit impact evidence.
+
+  Learning and toolchain
+    lk cheat                         Read-only Solidity learning dictionary.
+    lk practice / lk compare         Practice concepts and compare language constructs.
+    lk memory status                 Inspect native project/global experience memory.
+    lk walkthrough --auto            Follow a local protocol flow from setup to execution.
+    lk build / lk test / lk coverage Build, test and measure the current project.
+    lk slither                       Run Slither through Lowkey's reporter.
+    lk ai --h                        Show AI setup, provider and privacy guidance.
+    lk ai status                     Inspect optional AI provider/readiness state.
+    lk flow eth                      Map native-ETH ingress, calls and exit paths.
+    lk trace source --help           Explain source-call traversal and depth options.
+    lk fn --flow --help              Explain incoming/outgoing asset-flow filters.
+    lk doctor                        Diagnose installation and optional tool readiness.
 
 CONTRACT IDENTIFIERS
-  lk ids [--all]                   List record IDs recovered from successful calls/events.
-  lk id <number|@alias>            Inspect one saved contract ID.
-  lk id alias <number> <name>      Give a long ID a reusable name, e.g. firstEscrow.
-                                   Use @firstEscrow, @last, or @1 in compatible ABI arguments.
-  Note: a contract record ID is different from the transaction hash that created it.
-  lk trace <tx>                    Replay an older transaction to recover its ABI return ID.
+  lk ids [--all]                    List record IDs recovered from successful calls/events.
+  lk id <number|@alias>             Inspect one saved contract ID.
+  lk id alias <number> <name>       Give a long ID a reusable name.
+  lk read EscrowID @firstEscrow     Example of using a saved ID in an ABI argument.
+  A contract record ID is different from the transaction hash that created it.
 
 STORAGE / STATE FORENSICS
-  lk layout <Contract>             Show compiler storage layout, including variable slots and types.
-  lk mapping                        List mapping/array variables and their base slots.
-  lk mapping <slot> <key>          Read one mapping entry using a known key.
-  lk mapping <type> <slot> <key>   Explicitly choose the Solidity mapping key type.
-  Note: mappings do not expose an enumerable list of keys; use known IDs, events, calldata, or an array index.
-  lk array                         List detected fixed/dynamic arrays.
+  lk mapping <type> <slot> <key>    Explicitly choose the Solidity mapping key type.
   lk array <name> [index|start..end] Read array elements (up to 100 per range).
-  lk storage <slot> [slot ...]     Read raw storage words, e.g. lk storage 0 1 2.
-  lk storage <start>..<end>        Read a consecutive range, e.g. lk storage 0..15.
-  lk slots <slot> [slot ...]       Short alias for lk storage.
-  lk namespace <id>                Calculate an ERC-7201 namespace slot.
-  lk proof <slot> [block]          Read a storage proof.
-  lk snapshot [slot ...]           Save selected storage slots.
-  lk diff                          Compare the latest storage snapshot.
-  lk changes <function> [values...]
-                                   Show storage changes from a call.
-                                   FUNCTION SIGNATURE = function name + parameter TYPES.
-                                   The quoted part contains TYPES, not real values.
-                                   Put actual argument VALUES after the closing quote.
-                                   Example:
-                                     lk changes setValue 10
-  lk state-diff '<function(parameter TYPES...)>' <VALUES...>
-                                   Alias for storage-change reproduction.
-  lk storage / slots               Use raw Cast storage tools through lk raw when needed.
+  lk storage <slot> [slot ...]      Read raw storage words.
+  lk storage <start>..<end>         Read a consecutive storage range.
+  lk slots <slot> [slot ...]        Short alias for lk storage.
+  mappings do not expose an enumerable list of keys; use known IDs, events, calldata, or an array index.
 
-TRANSACTION FORENSICS
-  lk balance [address|name]        Show how much native ETH an address holds.
-  lk tx [tx]                       Inspect/decode a transaction.
-  lk receipt [tx] [--raw]          Show a simple result first; use --raw for full receipt details.
-  lk trace [tx] [flags]            Replay/trace execution and show returned identifiers when Lowkey can identify them.
-  lk replay <tx> [flags]           Explicit transaction replay alias.
-  lk logs [args...]                Query logs.
-  lk logs --decode [args...]       Query and ABI-decode events.
-  lk last tx                       Inspect the latest sent transaction.
-  lk last trace                    Trace the latest transaction.
-  lk last logs                     Query logs using the latest transaction context.
-  lk chain                         Show chain ID/block/RPC.
-  lk label <address> <name>        Give an address a readable label.
+DEPLOYMENT AND HISTORY
+  lk deploy [Contract]              Deploy a contract using the guided constructor path.
+  lk deploy --artifact <Contract>   Deploy the exact compiled artifact named.
+  lk deployments                    List deployment history only; does not deploy.
+  lk target auto                    Select the latest usable deployment for the active network.
 
-REPRODUCE / ATTACK / TEST
-  lk probe <function> [args]       Try a call without assertions. Example: lk probe withdraw
-  lk test-gen                      Turn the latest send into a Forge test.
-  lk generate test '<function(parameter TYPES...)>' <VALUES...> (alias: lk gen test)
-                                   Generate a reusable Forge test.
-                                   FUNCTION SIGNATURE = function name + parameter TYPES.
-                                   The quoted part contains TYPES, not real values.
-                                   Put actual argument VALUES after the closing quote.
-                                   Example:
-                                     lk generate test 'createRecord(address,uint256)' <addr> <amount>
-  lk generate poc <function>       Requires --calldata and --impact-assertion (alias: lk gen poc).
-  lk generate deployment <Contract> Generate a deployment script (alias: lk gen deployment).
-  lk test-gen <Contract> --types ... Generate complete tests when the property is established.
-  lk mutation-check <manifest.json>  Run isolated mutation validation (alias: lk mcheck).
-  lk verification-benchmark <manifest> Run a manifest-driven benchmark (alias: lk vbench).
-  lk verification engines [--json]   Inventory installed engines (alias: lk verify engines).
-  lk verification run <manifest>    Run a bounded multi-engine campaign (alias: lk verify run).
-  lk verification correlate <report> Attach campaign evidence to existing findings (alias: lk verify correlate).
-  lk verification investigate <signal> Generate and execute a scoped finding test (alias: lk verify investigate).
-  lk poc --calldata 0x... --impact-assertion '<condition>'
-                                  Generate a candidate with explicit measurable impact.
-  lk fuzz [args...]                Run Forge fuzz tests.
-  lk invariant [args...]           Run Forge invariant tests.
-  lk symbolic [args...]            Run symbolic tests when configured.
-  lk mutate [args...]              Run mutation testing.
-  lk brutalize [args...]           Stress calldata/state assumptions.
-  lk cheatcodes [args...]          Show/run useful Foundry cheatcode helpers.
-  lk matrix init                   Create an attacker-state test matrix.
-  lk matrix actor ...              Add an actor to the matrix.
-  lk matrix state ...              Define a state.
-  lk matrix add ...               Add a scenario.
-  lk matrix list                   List scenarios.
-  lk matrix test <name>            Generate a Forge test skeleton for a scenario.
+SHORT FORMS
+  lk gen ...                        Same as lk generate ...
+  lk verify ...                     Same as lk verification ...
+  lk vbench ...                     Same as lk verification-benchmark ...
+  lk mcheck ...                     Same as lk mutation-check ...
+  lk cov ...                        Same as lk coverage ...
 
-SHORT ALIASES FOR LONG COMMANDS
-  lk gen ...                       Same as lk generate; e.g. lk gen test 'setValue(uint256)' 10.
-  lk verify ...                    Same as lk verification; e.g. lk verify engines --json.
-  lk vbench ...                    Same as lk verification-benchmark; e.g. lk vbench benchmark.json.
-  lk mcheck ...                    Same as lk mutation-check; e.g. lk mcheck mutations.json.
-  lk cov ...                       Same as lk coverage; e.g. lk cov --report lcov --lcov-version 1.0.
-  Add --h to any of these to see the same help as the full command.
+ADVANCED CAPABILITIES
+  lk capabilities                   Browse advanced tools and their honest maturity states.
+  lk ast doctor / lk ast setup      Inspect or explicitly configure compiler AST support.
+  lk hardhat init / lk hardhat doctor  Prepare or diagnose a project-local Hardhat toolchain.
+  lk link --h                       Discover source-graph filters, depth and offline HTML output.
+  Advanced forensic, EVM, symbolic, mutation, fuzzing, verification and research tools remain available.
+  Use 'lk <command> --h' for a command guide and 'lk <command> <subcommand> --h' for deeper help.
+  Examples: lk generate deployment, lk matrix init, lk snapshot, lk trace, lk slither, lk rg.
+  Use 'lk poc' for candidate PoC generation; candidates are not confirmed exploits.
 
-AUDIT WORKFLOW / EVIDENCE
-  lk workflow [start|status|next|note|done|reset]
-                                  Track the five human audit phases and their checkpoints.
-  lk workflow --h                 Explain every workflow action, option, phase and evidence rule.
-  lk audit                          Interactive audit dashboard.
-  lk audit auto                    Local autonomous audit; may provision Anvil.
-  lk audit --checks                Explicitly run the default static-check baseline (compatibility alias).
-  lk audit --no-checks              Skip Slither/lint/unsafe-cheatcode checks; keep build/tests/coverage.
-  lk audit auto --checks           Autonomous audit with the default static-check baseline.
-  lk audit run                     Full evidence pipeline: build -> tests -> coverage -> Slither -> triage.
-  lk audit run --poc --poc-calldata 0x... --poc-impact-assertion '<condition>'
-                                  An incomplete request fails closed; candidate remains unvalidated.
-  lk audit--checks                 Legacy compact alias for audit --checks.
-  lk finding <note>                Record a manual observation. Example: lk finding caller is not restricted
-  lk finding add <sev> <title>...  Record severity/title/text in one command.
-  lk findings                      Show stored findings/signals.
-  lk focus <id|query>              Focus one finding/review surface.
-  lk checklist                    View/reset/mark checklist items.
-  lk note <text>                   Save an audit note.
-  lk todo <text>                   Add an audit TODO.
-  lk session [start|resume|end]   Manage audit sessions.
-  lk workspace [args]             Inspect audit workspace files.
-  lk export                        Build an audit-report/ bundle.
+COMMON TERMS
+  transaction  An action sent to a contract that can change saved data or move ETH.
+  receipt      A record showing whether a transaction worked, gas used and emitted events.
+  storage      Data saved inside a contract.
+  revert       The contract rejected the call; its state changes were undone.
+  payable      A function marked so it can receive ETH.
+  msg.value    The amount of ETH attached to the current call.
+  trace        A step-by-step record of what a transaction did inside the EVM.
+  identifier   A value used to distinguish a record, such as an ID or mapping key.
+  Anvil        A local Ethereum test network used for safe experiments.
 
-PROTOCOL WALKTHROUGH
-  lk walkthrough --h                Explain the live protocol walkthrough and its options.
-  lk walkthrough test --h           Explain randomized adversarial testing.
-  Example: lk walkthrough --auto --steps 8
-  Note: lk walkthrough teaches execution behavior; lk workflow tracks the five audit phases.
-
-FORK / PROXY / ABI FORENSICS
-  lk fork <rpc> [block]             Start a local fork command/state.
-  lk proxy                          Inspect an EIP-1967 proxy.
-  lk implementation                 Resolve the implementation address.
-  lk admin                          Resolve the proxy admin.
-  lk selectors                     Extract runtime function selectors.
-  lk calldata <data>                Decode calldata and selectors.
-  lk sig '<name>(<types>)'          Calculate a selector; quote the full ABI signature.
-  lk sig <name>                     Resolve a unique function name from the selected target ABI.
-  lk 4byte ...                      Extended Cast 4byte helper.
-  lk access-list ...                Build/access an access list.
-  lk constructor-args ...           Inspect constructor arguments.
-  lk creation-code ...              Inspect creation/init code.
-  lk decode-calldata ...            Decode calldata directly.
-  lk abi-encode ...                 ABI-encode arguments.
-  lk disasm ...                     Disassemble bytecode.
-  lk txpool ...                     Inspect the local transaction pool.
-  lk chisel ...                     Launch/use Foundry Chisel.
-  lk ens <name|address>             ENS forward/reverse lookup.
-  lk token <token>                  ERC20 metadata helper.
-  lk token balance <token> <holder> ERC20 holder balance helper.
-  lk snapshot/diff                   Storage snapshot + comparison.
-
-FOUNDRY SHORTCUTS
-  lk forge <forge-command> [args]   Use native Forge through Lowkey. Example: lk forge test -vvvv
-  lk build                          Shortcut for forge build. Example: lk build
-  lk test                           Shortcut for forge test. Example: lk test
-  lk script <args>                  Shortcut for forge script.
-  lk inspect [Contract]              Inspect compiled contracts with Lowkey's artifact engine.
-  lk coverage [Forge options...]      Shortcut for forge coverage (alias: lk cov).
-                                   Example: lk coverage --report lcov --lcov-version 1.0
-  lk lint / geiger                  Run those Forge tools when installed.
-  lk fmt                            Format Foundry sources.
-  lk create                         Create a new Foundry component.
-
-UTILITIES / COMPATIBILITY
-  lk context                        Show current audit/project context.
-  lk state-diff / statediff         Legacy aliases for state-diff.
-  lk try                            Legacy alias for probe.
-  lk investigate                   Legacy alias for focus/investigation.
-  lk signals                       Legacy alias for findings.
-  lk resolve / lookup               ENS lookup aliases.
-  lk erc20                         Token helper alias.
-  lk receipt / tx / trace / logs   Transaction inspection commands.
-  lk batch <file>                   Run one lk command per line.
-  lk self-test                      Run Lowkey regression tests.
-  lk doctor                        Diagnose installation/toolchain problems.
-
-LONG COMMAND SHORTCUTS
-  lk gen ...                       Same as lk generate ...; example: lk gen test 'setValue(uint256)' 10
-  lk verify ...                    Same as lk verification ...; example: lk verify engines
-  lk vbench ...                    Same as lk verification-benchmark ...; example: lk vbench benchmark.json
-  lk mcheck ...                    Same as lk mutation-check ...; example: lk mcheck mutations.json
-  lk cov ...                       Same as lk coverage ...; example: lk cov --report lcov --lcov-version 1.0
-
-SAFETY / EXPECTATIONS
+SAFETY
   • Preview sends before touching a chain: use --preview or --confirm.
+  • External broadcasts require explicit confirmation; Lowkey never auto-broadcasts.
   • Use local Anvil/test keys while learning; do not put production keys in Lowkey.
   • Heuristics and analyzer findings are review leads, not vulnerability verdicts.
   • The goal is RECON → ATTACK → PROVE: understand the system, reproduce behavior, then prove impact.
@@ -33301,10 +35276,10 @@ def _print_recommended_next_commands(command, args=None, result=0, config=None):
             ))
         items = compact_items
     if items:
-        _print_ask_next_commands(items)
+        _print_ask_next_commands(items[:1])
 
-    # AI learning guidance remains a separate optional layer.
-    _print_ai_recommendations(command, items, config, args=args, result=result_code)
+    # AI guidance receives the same single prioritized native next action.
+    _print_ai_recommendations(command, items[:1], config, args=args, result=result_code)
 
 
 def _dispatch_command_impl(cmd,args,config,from_batch=False):
@@ -33356,6 +35331,10 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
                     print("WARNING   : Lowkey cannot prove that contract bytecode exists on the current RPC.")
             return
         if args[0]=="reset":
+            _record_operation_impact(
+                "lk target reset", "configuration-write", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+            )
             config["target"]=None
             config["target_contract"]=None
             audit_context.set_target(root, address=None, contract=None, artifact=None, source="project")
@@ -33393,6 +35372,10 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
                     )
                     if validation != 0:
                         return validation
+                    _record_operation_impact(
+                        "lk target set", "target-config", boundary="LOCAL_FILESYSTEM",
+                        mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+                    )
                     config["target"] = ref
                     remember_project_target(
                         config, root, config.get("target_contract") or "Target", ref,
@@ -33468,6 +35451,10 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
             )
             if validation != 0:
                 return validation
+            _record_operation_impact(
+                "lk target set", "target-config", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+            )
             remember_project_target(
                 config, root, args[0], args[1], runtime_state=runtime_state
             )
@@ -33501,7 +35488,7 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
             _print_target_runtime_provenance(runtime_state)
         else: return fail("Usage: lk target <address> | lk target <name> <address> | lk target auto")
         save_config(config)
-    elif cmd in {"targets","target-list"}:
+    elif cmd == "targets":
         unknown = [value for value in args if value != "--all"]
         if unknown:
             return fail(f"Usage: lk targets [--all]\nUnknown option or argument: {unknown[0]}")
@@ -33544,6 +35531,16 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
             return
         sub=args[0]
         config.pop("_resolved_project_context", None)
+        if sub in {"reset", "set", "use"} or (len(args) == 1 and sub not in {"help", "--help", "-h"}):
+            _record_operation_impact(
+                f"lk rpc {sub}",
+                "network-config",
+                boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE",
+                impacts=["CONFIGURATION_MUTATION"],
+                risks=[],
+                irreversible=False,
+            )
         if sub=="reset":
             config["rpc"]=None
             audit_context.update(audit_context.foundry_project_root(), rpc=None)
@@ -33565,14 +35562,29 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
             for name,entry in config.get("wallets",{}).items():
                 print(f"{name}: {wallet_entry_kind(entry)}")
         elif len(args)==3 and args[0]=="set":
+            _record_operation_impact(
+                "lk wallet set", "wallet-config", boundary="LOCAL_FILESYSTEM",
+                mode="ADMINISTRATIVE_ACTION", impacts=["CONFIGURATION_MUTATION"],
+                risks=["PRIVILEGED"], irreversible=False,
+            )
             key=normalize_private_key(args[2])
             if not key: print("Invalid private key format."); return
             config["wallets"][args[1]]={"private_key":key}; config["actor"]=args[1]; save_config(config)
             print("Wallet saved. This stores the key locally; use wallet set-env for secret-free storage.")
         elif len(args)==3 and args[0]=="set-env":
+            _record_operation_impact(
+                "lk wallet set-env", "wallet-config", boundary="LOCAL_FILESYSTEM",
+                mode="ADMINISTRATIVE_ACTION", impacts=["CONFIGURATION_MUTATION"],
+                risks=["PRIVILEGED"], irreversible=False,
+            )
             config["wallets"][args[1]]={"env":args[2]}; config["actor"]=args[1]; save_config(config)
             print(f"Wallet profile '{args[1]}' now reads from environment variable {args[2]}.")
         elif len(args)==2 and args[0]=="use" and args[1] in config.get("wallets",{}):
+            _record_operation_impact(
+                "lk wallet use", "wallet-config", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"],
+                risks=["PRIVILEGED"], irreversible=False,
+            )
             config["actor"]=args[1]
             if isinstance(config.get("_active_network_session"), dict):
                 session = config["_active_network_session"]
@@ -33580,13 +35592,35 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
             save_config(config)
         elif len(args)==2 and args[0]=="use": return fail(f"Error: unknown wallet profile: {args[1]}")
         elif len(args)==2 and args[0]=="remove":
+            _record_operation_impact(
+                "lk wallet remove", "cleanup-destructive", boundary="LOCAL_FILESYSTEM",
+                mode="DESTRUCTIVE_ACTION", impacts=["CONFIGURATION_MUTATION", "FILESYSTEM_MUTATION"],
+                risks=["PRIVILEGED", "POTENTIALLY_IRREVERSIBLE"], irreversible=True,
+            )
             config["wallets"].pop(args[1],None)
             if config.get("actor")==args[1]: config["actor"]=None
             save_config(config)
         else: return fail("Usage: lk wallet list | set <name> <private-key> | set-env <name> <ENV_VAR> | use <name> | remove <name>")
     elif cmd=="actor":
+        if args and args[0] != "reset":
+            managed_actor = isinstance(config.get("_active_network_session"), dict)
+            _record_operation_impact(
+                "lk actor " + " ".join(str(item) for item in args[:2]),
+                "actor-config",
+                boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE",
+                impacts=["CONFIGURATION_MUTATION", "FILESYSTEM_MUTATION"],
+                risks=[], irreversible=False,
+            )
         if args and args[0]=="reset":
             mode = str(args[1]).strip() if len(args) > 1 else "1"
+            _record_operation_impact(
+                f"lk actor reset {mode}", "actor-config", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE" if mode == "1" else "DESTRUCTIVE_ACTION",
+                impacts=["CONFIGURATION_MUTATION", "FILESYSTEM_MUTATION"] if mode == "2" else ["CONFIGURATION_MUTATION"],
+                risks=["POTENTIALLY_IRREVERSIBLE"] if mode == "2" else [],
+                irreversible=True if mode == "2" else False,
+            )
             if mode not in {"1", "2"} or len(args) > 2:
                 return fail(
                     "Usage: lk actor reset [1|2]\n"
@@ -33698,6 +35732,10 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
             if not path: return fail("Error: could not auto-discover an ABI for the current target.")
             print(f"ABI auto-loaded: {path}")
         else:
+            _record_operation_impact(
+                "lk abi override", "configuration-write", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+            )
             path=os.path.expanduser(args[0])
             if not os.path.exists(path):
                 return fail(f"Error: ABI file not found: {path}")
@@ -33860,7 +35898,12 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
     elif cmd in {"event","decode-event"}: run_event(config,args)
     elif cmd=="tx": run_tx(config,args)
     elif cmd=="label":
-        if len(args)==2: config["labels"][args[0]]=args[1]; save_config(config)
+        if len(args)==2:
+            _record_operation_impact(
+                "lk label", "configuration-write", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+            )
+            config["labels"][args[0]]=args[1]; save_config(config)
         else: print("Usage: lk label <address> <name>")
     elif cmd=="recon": run_recon(config)
     elif cmd=="opcodes":
@@ -33887,7 +35930,7 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
     elif cmd=="disasm": return run_disasm(config,args)
     elif cmd=="txpool": return run_txpool(config,args)
     elif cmd=="chisel": return run_chisel(args, config)
-    elif cmd in {"state-diff","statediff","state_diff"}: return run_state_diff(config,args)
+    elif cmd in {"state-diff","statediff"}: return run_state_diff(config,args)
     elif cmd=="as": return run_as(config,args)
     elif cmd in {"impersonate","impersonate-actor"}: return run_impersonate(config,args)
     elif cmd=="fuzz": return run_fuzz(args)
@@ -33895,10 +35938,10 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
     elif cmd=="mutate": return run_mutate(args)
     elif cmd=="symbolic": return run_symbolic(args)
     elif cmd=="brutalize": return run_brutalize(args)
-    elif cmd in {"cheat","cheats","cheatsheet"}: return run_cheat(args)
+    elif cmd == "cheat": return run_cheat(args)
     elif cmd in {"compare","connect","expression","practice","confused","patterns"}: return run_cheat([cmd,*args])
     elif cmd in {"cheatcodes","cheatcode"}: return run_cheatcodes(args)
-    elif cmd in {"actors","actor-list"}: list_anvil_actors(config); return 0
+    elif cmd == "actors": list_anvil_actors(config); return 0
     elif cmd in {"ens","resolve","lookup"}: run_ens(config,args)
     elif cmd in {"token","erc20"}: run_token(config,args)
     elif cmd=="snapshot": run_snapshot(config,args)
@@ -33921,8 +35964,12 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
         elif args and args[0]=="reset": run_checklist(config,"reset")
         else: run_checklist(config)
     elif cmd=="session":
-        if args and args[0] in {"start","resume"}: run_session_lifecycle(config,args[0])
+        if args and args[0] in {"start","resume","end"}: return run_session_lifecycle(config,args[0])
         elif args and args[0]=="end":
+            _record_operation_impact(
+                "lk session end", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["CONFIGURATION_MUTATION"], irreversible=False,
+            )
             config["session_active"]=False; config["session_ended"]=datetime.now().astimezone().isoformat(timespec="seconds"); save_config(config); print("Audit session ended.")
         elif os.path.exists(SESSION_FILE): print(Path(SESSION_FILE).read_text(encoding="utf-8"))
         else: print("No session history yet.")
@@ -33932,11 +35979,15 @@ def _dispatch_command_impl(cmd,args,config,from_batch=False):
     elif cmd=="export": run_export(config)
     elif cmd=="matrix":
         if args and args[0]=="state" and len(args)>=3:
+            _record_operation_impact(
+                "lk matrix state", "filesystem-write", boundary="LOCAL_FILESYSTEM",
+                mode="LOCAL_STATE_CHANGE", impacts=["FILESYSTEM_MUTATION"], irreversible=False,
+            )
             paths=workspace_paths(); os.makedirs(paths["matrix"],exist_ok=True)
             states=read_json_file(paths["matrix_states"],{}); states[args[1]]={"description":" ".join(args[2:])}; write_json_file(paths["matrix_states"],states); print(f"Matrix state saved: {args[1]}")
         else: run_matrix(config,args)
     elif cmd=="risk": run_risk(config)
-    elif cmd in {"seams","hotspots"}: return run_seams(config)
+    elif cmd == "seams": return run_seams(config)
     elif cmd=="scan": return run_scan(args)
     elif cmd=="sources": return run_sources(args)
     elif cmd=="rg": return run_audit_rg(config,args)
@@ -34408,7 +36459,7 @@ def main():
             raise SystemExit(result)
         return
 
-    if command.lower() in {"cheat", "cheats", "cheatsheet"}:
+    if command.lower() == "cheat":
         shared_root = audit_context.foundry_project_root()
         _attach_shared_command_context(config, shared_root)
         stdout_capture = _TeeCapture(sys.stdout)
@@ -34557,7 +36608,7 @@ def main():
     first_arg = str(sys.argv[2] or "").strip().lower() if len(sys.argv) > 2 else ""
     nested_commands = {
         "audit": {"run", "pipeline"},
-        "verification": {"engines", "run", "correlate", "investigate"},
+        "verification": {"engines", "composite", "run", "correlate", "investigate"},
         "walkthrough": {"test", "seed"},
         "walk": {"test", "seed"},
         "generate": {"test", "poc", "deployment"},

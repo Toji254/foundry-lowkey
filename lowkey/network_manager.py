@@ -828,6 +828,12 @@ class NetworkManager:
             raise NetworkError("Actor session does not belong to this project.")
         if actor is not None and actor not in (session.get("actors") or {}):
             raise NetworkError(f"Actor {actor!r} is not registered in this network session.")
+        if session.get("active_actor") == actor:
+            return {
+                "session_id": session_id,
+                "actor": actor,
+                "address": session.get("actors", {}).get(actor) if actor else None,
+            }
         session["active_actor"] = actor
         self._write(state)
         return {

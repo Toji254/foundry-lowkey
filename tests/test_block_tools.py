@@ -19,6 +19,14 @@ _UNSET = object()
 
 
 class BlockToolsTests(unittest.TestCase):
+    def test_rpc_transport_refuses_unknown_or_state_changing_methods_before_network(self):
+        with patch.object(block_tools, "urlopen") as opened:
+            for method in ("eth_sendRawTransaction", "anvil_setCode", "vendor_mutate"):
+                with self.subTest(method=method):
+                    with self.assertRaisesRegex(block_tools.BlockLookupError, "no request was sent"):
+                        block_tools.rpc_request("http://127.0.0.1:8545", method, [])
+        opened.assert_not_called()
+
     def setUp(self):
         self.block = {
             "number": "0x5",
@@ -214,7 +222,12 @@ class BlockToolsTests(unittest.TestCase):
 
     def test_installer_stages_compiles_installs_and_hashes_block_module(self):
         script = (ROOT / "install.sh").read_text(encoding="utf-8")
-        self.assertIn("finding_explainer.py block_tools.py proxy_engine.py opcode_intelligence.py token_economics.py; do", script)
+        module_loop = next(line for line in script.splitlines() if line.startswith("for file in "))
+        staged_modules = module_loop.removeprefix("for file in ").removesuffix("; do").split()
+        self.assertIn("block_tools.py", staged_modules)
+        self.assertIn("proxy_engine.py", staged_modules)
+        self.assertIn("opcode_intelligence.py", staged_modules)
+        self.assertIn("token_economics.py", staged_modules)
         self.assertIn('"$STAGE_DIR/block_tools.py"', script)
         self.assertIn('"$STAGE_DIR/proxy_engine.py"', script)
         self.assertIn('cp "$STAGE_DIR/block_tools.py" "$TARGET_LOWKEY_DIR/block_tools.py"', script)

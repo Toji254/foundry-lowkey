@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import json
 import pathlib
 import sys
 import tempfile
@@ -165,6 +166,186 @@ class LowkeyForgeTests(unittest.TestCase):
              patch.dict("sys.modules", {"generator": fake_generator}):
             result = forge_tools.run_audit(["--checks"])
         self.assertEqual(result, 2)
+
+    def test_script_broadcast_to_unmanaged_rpc_is_blocked_before_forge(self):
+        root = pathlib.Path("/workspace/fixture")
+        identity = {
+            "identity_verified": True,
+            "managed_session_verified": False,
+            "execution_boundary": "EXTERNAL_EVM",
+            "reason": "RPC identity is known, but it is not a process-owned Lowkey Anvil session.",
+        }
+        output = io.StringIO()
+        with patch.object(forge_tools, "_project_root", return_value=root), \
+             patch.object(forge_tools, "command_available", return_value=True), \
+             patch.object(forge_tools, "_forge_broadcast_network_identity", return_value=identity), \
+             patch.object(forge_tools, "run_forge") as run_forge, \
+             patch.object(forge_tools.audit_context, "emit"), \
+             patch.object(forge_tools.audit_context, "record_tool"), \
+             patch("sys.stderr", output):
+            result = forge_tools.main([
+                "script", "script/Deploy.s.sol", "--rpc-url", "https://rpc.example", "--broadcast", "--yes",
+            ])
+        self.assertEqual(result, 2)
+        self.assertIn("Forge transaction broadcast blocked", output.getvalue())
+        self.assertIn("No Forge transaction was started", output.getvalue())
+        run_forge.assert_not_called()
+
+    def test_forge_create_to_unmanaged_rpc_is_blocked(self):
+        root = pathlib.Path("/workspace/fixture")
+        identity = {
+            "identity_verified": True,
+            "managed_session_verified": False,
+            "execution_boundary": "EXTERNAL_EVM",
+            "reason": "unmanaged RPC",
+        }
+        with patch.object(forge_tools, "_project_root", return_value=root), \
+             patch.object(forge_tools, "command_available", return_value=True), \
+             patch.object(forge_tools, "_forge_broadcast_network_identity", return_value=identity), \
+             patch.object(forge_tools, "run_forge") as run_forge, \
+             patch.object(forge_tools.audit_context, "emit"), \
+             patch.object(forge_tools.audit_context, "record_tool"), \
+             patch("sys.stderr", io.StringIO()):
+            result = forge_tools.main(["create", "src/Vault.sol:Vault", "--rpc-url", "https://rpc.example"])
+        self.assertEqual(result, 2)
+        run_forge.assert_not_called()
+
+    def _managed_forge_plan(self, digest="a" * 64):
+        return {
+            "intent_sha256": digest,
+            "confirmation_phrase": "RUN LOCAL FORGE Deploy.s.sol " + digest[:12].upper(),
+            "network": {
+                "identity_verified": True,
+                "managed_session_verified": True,
+                "execution_boundary": "MANAGED_LOCAL_EVM",
+                "identity_fingerprint": "f" * 64,
+                "managed_session_id": "session-local",
+                "chain_id": 31337,
+            },
+            "sender": "0x" + "11" * 20,
+            "script_path": "script/Deploy.s.sol",
+            "script_sha256": "b" * 64,
+            "source_manifest": {"file_count": 5, "bytes_hashed": 900, "manifest_sha256": "c" * 64},
+            "environment_sha256": "d" * 64,
+            "forge_version": "forge 1.0.0",
+            "limitations": ["test limitation"],
+        }
+
+    def test_managed_script_broadcast_requires_typed_intent_bound_confirmation(self):
+        root = pathlib.Path("/workspace/fixture")
+        plan = self._managed_forge_plan()
+        with patch.object(forge_tools, "_project_root", return_value=root), \
+             patch.object(forge_tools, "command_available", return_value=True), \
+             patch.object(forge_tools, "_forge_broadcast_plan", side_effect=[plan, plan]) as build_plan, \
+             patch.object(forge_tools, "run_forge", return_value=0) as run_forge, \
+             patch("sys.stdin.isatty", return_value=True), \
+             patch("builtins.input", return_value=plan["confirmation_phrase"]), \
+             patch("sys.stdout", io.StringIO()):
+            result = forge_tools.main([
+                "script", "script/Deploy.s.sol", "--rpc-url", "http://127.0.0.1:8545", "--broadcast",
+            ])
+        self.assertEqual(result, 0)
+        self.assertEqual(build_plan.call_count, 2)
+        run_forge.assert_called_once()
+
+    def test_yes_cannot_bypass_wrong_local_forge_confirmation(self):
+        root = pathlib.Path("/workspace/fixture")
+        plan = self._managed_forge_plan()
+        output = io.StringIO()
+        with patch.object(forge_tools, "_project_root", return_value=root), \
+             patch.object(forge_tools, "command_available", return_value=True), \
+             patch.object(forge_tools, "_forge_broadcast_plan", return_value=plan), \
+             patch.object(forge_tools, "run_forge") as run_forge, \
+             patch("sys.stdin.isatty", return_value=True), \
+             patch("builtins.input", return_value="yes"), \
+             patch("sys.stderr", output):
+            result = forge_tools.main([
+                "script", "script/Deploy.s.sol", "--rpc-url", "http://127.0.0.1:8545", "--broadcast", "--yes",
+            ])
+        self.assertEqual(result, 2)
+        self.assertIn("cancelled", output.getvalue().lower())
+        run_forge.assert_not_called()
+
+    def test_local_forge_confirmation_is_invalidated_when_intent_changes(self):
+        root = pathlib.Path("/workspace/fixture")
+        first = self._managed_forge_plan("a" * 64)
+        changed = self._managed_forge_plan("e" * 64)
+        output = io.StringIO()
+        with patch.object(forge_tools, "_project_root", return_value=root), \
+             patch.object(forge_tools, "command_available", return_value=True), \
+             patch.object(forge_tools, "_forge_broadcast_plan", side_effect=[first, changed]), \
+             patch.object(forge_tools, "run_forge") as run_forge, \
+             patch("sys.stdin.isatty", return_value=True), \
+             patch("builtins.input", return_value=first["confirmation_phrase"]), \
+             patch("sys.stderr", output):
+            result = forge_tools.main([
+                "script", "script/Deploy.s.sol", "--rpc-url", "http://127.0.0.1:8545", "--broadcast",
+            ])
+        self.assertEqual(result, 2)
+        self.assertIn("intent changed", output.getvalue().lower())
+        run_forge.assert_not_called()
+
+    def test_noninteractive_local_forge_requires_exact_full_intent_digest(self):
+        root = pathlib.Path("/workspace/fixture")
+        plan = self._managed_forge_plan()
+        with patch.object(forge_tools, "_project_root", return_value=root), \
+             patch.object(forge_tools, "command_available", return_value=True), \
+             patch.object(forge_tools, "_forge_broadcast_plan", side_effect=[plan, plan]), \
+             patch.object(forge_tools, "run_forge", return_value=0) as run_forge, \
+             patch("sys.stdin.isatty", return_value=False), \
+             patch.dict("os.environ", {"LOWKEY_NONINTERACTIVE_FORGE_INTENT_SHA256": plan["intent_sha256"]}):
+            result = forge_tools.main([
+                "script", "script/Deploy.s.sol", "--rpc-url", "http://127.0.0.1:8545", "--broadcast",
+            ])
+        self.assertEqual(result, 0)
+        run_forge.assert_called_once()
+
+    def test_forge_simulation_without_broadcast_flag_keeps_existing_path(self):
+        root = pathlib.Path("/workspace/fixture")
+        with patch.object(forge_tools, "_project_root", return_value=root), \
+             patch.object(forge_tools, "command_available", return_value=True), \
+             patch.object(forge_tools, "run_forge", return_value=0) as run_forge:
+            result = forge_tools.main(["script", "script/Deploy.s.sol", "--rpc-url", "https://rpc.example"])
+        self.assertEqual(result, 0)
+        run_forge.assert_called_once()
+
+    def test_forge_local_intent_changes_when_any_project_solidity_input_changes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / "foundry.toml").write_text("[profile.default]\nsrc='src'\n", encoding="utf-8")
+            source = root / "src" / "Vault.sol"
+            source.parent.mkdir()
+            source.write_text("pragma solidity ^0.8.20; contract Vault { uint256 value; }", encoding="utf-8")
+            script = root / "script" / "Deploy.s.sol"
+            script.parent.mkdir()
+            script.write_text("pragma solidity ^0.8.20; contract Deploy {}", encoding="utf-8")
+            identity = {
+                "identity_verified": True, "managed_session_verified": True,
+                "execution_boundary": "MANAGED_LOCAL_EVM", "identity_fingerprint": "f" * 64,
+                "endpoint_fingerprint": "e" * 64, "managed_session_id": "session-1",
+                "chain_id": 31337, "genesis_hash": "0x" + "a" * 64,
+            }
+            args = ["script/Deploy.s.sol", "--rpc-url", "http://127.0.0.1:8545", "--broadcast"]
+            with patch.object(forge_tools, "_forge_broadcast_network_identity", return_value=identity), \
+                 patch.object(forge_tools, "_forge_transaction_sender", return_value="0x" + "1" * 40), \
+                 patch.object(forge_tools, "forge_path", return_value="/usr/bin/forge"), \
+                 patch.object(forge_tools.subprocess, "run", return_value=type("Result", (), {"returncode": 0, "stdout": "forge 1.0.0", "stderr": ""})()):
+                first = forge_tools._forge_broadcast_plan(root, "script", args)
+                source.write_text("pragma solidity ^0.8.20; contract Vault { uint256 value; function withdraw() external {} }", encoding="utf-8")
+                second = forge_tools._forge_broadcast_plan(root, "script", args)
+            self.assertNotEqual(first["intent_sha256"], second["intent_sha256"])
+            self.assertNotEqual(first["source_manifest"]["manifest_sha256"], second["source_manifest"]["manifest_sha256"])
+            self.assertNotIn("pragma", json.dumps(first))
+
+    def test_script_broadcast_without_rpc_fails_closed(self):
+        root = pathlib.Path("/workspace/fixture")
+        with patch.object(forge_tools, "_project_root", return_value=root), \
+             patch.object(forge_tools, "command_available", return_value=True), \
+             patch.object(forge_tools, "run_forge") as run_forge, \
+             patch("sys.stderr", io.StringIO()):
+            result = forge_tools.main(["script", "script/Deploy.s.sol", "--broadcast"])
+        self.assertEqual(result, 2)
+        run_forge.assert_not_called()
 
     def test_native_commands(self):
         for command in ("build", "test", "inspect", "script", "coverage", "snapshot", "lint", "clone", "fuzz", "lsp"):

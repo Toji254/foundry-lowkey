@@ -350,10 +350,9 @@ class CommandHelpTests(unittest.TestCase):
         commands = {
             command for command in commands
             if command not in {"try", "map", "walk", "graph", "signals", "signal",
-                               "investigate", "investigation", "statediff", "state_diff",
-                               "hotspots", "target-list", "actor-list", "erc20",
+                               "investigate", "investigation", "statediff", "erc20",
                                "resolve", "lookup", "decode-event", "decode-calldata",
-                               "returns", "error", "cheats", "cheatsheet", "cheatcode"}
+                               "returns", "error", "cheatcode"}
         }
 
         missing = []
@@ -369,6 +368,32 @@ class CommandHelpTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("LOWKEY HELP  •  lk target list", output)
         self.assertIn("List remembered targets", output)
+
+    def test_redundant_legacy_aliases_are_retired_in_favor_of_canonical_commands(self):
+        retired = {
+            "actor-list": "actors",
+            "cheats": "cheat",
+            "cheatsheet": "cheat",
+            "hotspots": "seams",
+            "state_diff": "state-diff",
+            "target-list": "targets",
+        }
+        for alias, canonical in retired.items():
+            with self.subTest(alias=alias):
+                self.assertNotIn(alias, lk.HELP_ALIASES)
+                self.assertNotIn(alias, lk.COMMAND_HELP)
+                self.assertIn(canonical, lk.COMMAND_HELP)
+
+    def test_legacy_aliases_resolve_without_duplicate_command_registry_entries(self):
+        self.assertGreater(len(lk.HELP_ALIASES), 0)
+        for alias, canonical in lk.HELP_ALIASES.items():
+            with self.subTest(alias=alias):
+                self.assertNotIn(alias, lk.COMMAND_HELP)
+                self.assertIn(canonical, lk.COMMAND_HELP)
+                entry, resolved, unknown = lk._help_entry_for_path([alias])
+                self.assertIs(entry, lk.COMMAND_HELP[canonical])
+                self.assertEqual(resolved, [canonical])
+                self.assertIsNone(unknown)
 
     def test_accepted_nested_command_aliases_have_help(self):
         cases = (
@@ -558,7 +583,8 @@ class CommandHelpTests(unittest.TestCase):
                 "--dry-run",
                 "--confirm",
                 "--yes",
-                "never skip sender resolution or the read-only revert guard",
+                "External or unknown networks still require a typed confirmation",
+                "never skipped",
                 "--from <address>",
                 "Solidity receives that ETH as msg.value",
             ),
@@ -646,6 +672,16 @@ class CommandHelpTests(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertIn(good, output)
                 self.assertNotIn(old, output)
+
+    def test_native_next_step_renderer_shows_one_best_action(self):
+        recommendations = lk._recommended_next_commands("status", [], {})
+        self.assertGreater(len(recommendations), 1)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            lk._print_ask_next_commands(recommendations)
+        rendered = output.getvalue()
+        self.assertIn("lk functions", rendered)
+        self.assertEqual(rendered.count("  lk "), 1)
 
     def test_help_examples_are_protocol_agnostic(self):
         import re
@@ -1083,6 +1119,18 @@ class CommandHelpTests(unittest.TestCase):
         ):
             self.assertIn(item, rendered)
 
+    def test_root_help_hides_specialist_catalogue_but_keeps_advanced_discovery(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            lk.print_help()
+        rendered = output.getvalue()
+        self.assertIn("lk capabilities", rendered)
+        self.assertIn("lk ast doctor", rendered)
+        self.assertIn("lk hardhat init", rendered)
+        self.assertNotIn("GODMODE / EVIDENCE-FIRST SECURITY COMMANDS", rendered)
+        self.assertNotIn("lk sandwich", rendered)
+        self.assertLess(len(rendered.splitlines()), 180)
+
     def test_main_help_defines_beginner_transaction_terms(self):
         output = io.StringIO()
         with redirect_stdout(output):
@@ -1475,6 +1523,12 @@ class CommandHelpTests(unittest.TestCase):
         self.assertIn("string[]", rendered)
         self.assertIn("UTF-8 text array (one JSON argument)", rendered)
         self.assertIn("PREVIEW COMMAND", rendered)
+        # Show the canonical ABI signature for identification, but keep the
+        # runnable command unambiguous and copy-ready by using the bare name.
+        self.assertIn("createProposal(string,uint256,string[])", rendered)
+        preview_section = rendered.split("PREVIEW COMMAND", 1)[1].split("NOTE", 1)[0]
+        self.assertIn("lk send createProposal", preview_section)
+        self.assertNotIn("createProposal(string,uint256,string[])", preview_section)
         self.assertIn("lk send createProposal \"HI\" 86400 '[\"Yes\",\"No\",\"Abstain\"]' --preview", rendered)
         self.assertIn("Preview only; nothing is broadcast.", rendered)
         self.assertIn("ABI types describe encoding, not units or contract-specific rules.", rendered)
@@ -1486,9 +1540,9 @@ class CommandHelpTests(unittest.TestCase):
         self.assertNotIn("Why:", rendered)
         self.assertNotIn("LK_ARG_", rendered)
         self.assertIn("NEXT", rendered)
-        self.assertIn("lk status", rendered)
+        self.assertNotIn("lk status", rendered)
         self.assertIn('lk changes createProposal "HI" 86400 \'["Yes","No","Abstain"]\'', rendered)
-        self.assertIn('lk send createProposal "HI" 86400 \'["Yes","No","Abstain"]\' --confirm', rendered)
+        self.assertNotIn("--confirm", rendered)
         self.assertIn("Inspect the simulated storage changes", rendered)
         self.assertNotIn("lk read createProposal", rendered)
 
@@ -1613,11 +1667,12 @@ class CommandHelpTests(unittest.TestCase):
         self.assertNotIn("LOWKEY RECOMMENDED NEXT COMMANDS", rendered)
         self.assertEqual(rendered.count("NEXT\n"), 1)
         self.assertIn("lk ask buyNft", rendered)
-        self.assertIn("lk wizard buyNft [values...]", rendered)
+        self.assertNotIn("lk wizard buyNft [values...]", rendered)
+        self.assertEqual(rendered.count("  lk "), 1)
         self.assertIn("Understand the function's inputs", rendered)
-        self.assertIn("Read current contract state", rendered)
-        self.assertIn("Run with guided prompts", rendered)
-        self.assertIn("Review state effects", rendered)
+        self.assertNotIn("Read current contract state", rendered)
+        self.assertNotIn("Run with guided prompts", rendered)
+        self.assertNotIn("Review state effects", rendered)
         self.assertNotIn("Use it before read/send/changes", rendered)
 
     def test_main_appends_recommendations_after_successful_command(self):
@@ -1879,6 +1934,41 @@ class CommandHelpTests(unittest.TestCase):
         self.assertIn("reuses a reachable Anvil node", output)
         self.assertIn("starts a disposable project-local Anvil", output)
         self.assertIn("does not reset the existing chain", output)
+
+    def test_probe_help_documents_explicit_expected_outcomes(self):
+        code, output = self.capture_dispatch("probe", "--h")
+        self.assertEqual(code, 0)
+        self.assertIn("--expect-revert", output)
+        self.assertIn("--expect-success", output)
+        self.assertIn("negative security check", output)
+
+    def test_lab_parent_help_matches_supported_modes_and_options(self):
+        code, output = self.capture_dispatch("lab", "--h")
+        self.assertEqual(code, 0)
+        for expected in (
+            "lk lab --artifact <Contract>",
+            "--scope <path|project>",
+            "--source <file>",
+            "--forge [Contract]",
+        ):
+            self.assertIn(expected, output)
+
+    def test_lab_network_help_documents_create_flags_defaults_and_optional_status_name(self):
+        code, output = self.capture_dispatch("lab", "network", "--h")
+        self.assertEqual(code, 0)
+        for expected in (
+            "--name <name>",
+            "--chain-id <id>",
+            "defaults to 31337",
+            "--fork-url <url>",
+            "--fork-block <n>",
+            "--fork-block-number <n>",
+            "status [name]",
+            "selected managed session",
+        ):
+            self.assertIn(expected, output)
+        self.assertNotIn("No additional command-specific flags or modes are registered.", output)
+        self.assertNotIn("lk lab network status <name>", output)
 
     def test_lab_network_help_is_registered_with_actionable_examples(self):
         code, output = self.capture_dispatch("lab", "network", "--h")

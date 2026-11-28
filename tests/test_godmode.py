@@ -254,6 +254,89 @@ class GodmodeTests(unittest.TestCase):
         self.assertIn("LowkeyCast", request.get_header("User-agent"))
         self.assertEqual(request.get_header("Accept"), "application/json")
 
+    def test_direct_godmode_node_mutation_requires_verified_managed_anvil(self):
+        from unittest.mock import patch
+        with patch.object(godmode.operation_safety, "require_managed_local_evm", return_value=(False, {}, "not a registered Lowkey session")) as verify, \
+             patch.object(godmode, "urlopen") as opened:
+            with self.assertRaisesRegex(RuntimeError, "No RPC request was sent"):
+                godmode.rpc("http://127.0.0.1:8545", "anvil_setBalance", ["0x" + "1" * 40, "0x1"])
+        verify.assert_called_once()
+        opened.assert_not_called()
+
+    def test_godmode_direct_eth_send_methods_are_blocked(self):
+        from unittest.mock import patch
+        with patch.object(godmode.operation_safety, "require_managed_local_evm") as verify, \
+             patch.object(godmode, "urlopen") as opened:
+            with self.assertRaisesRegex(RuntimeError, "Use lk send"):
+                godmode.rpc("http://127.0.0.1:8545", "eth_sendRawTransaction", ["0x1234"])
+        verify.assert_not_called()
+        opened.assert_not_called()
+
+    def test_godmode_mutation_records_impact_before_rpc_dispatch(self):
+        from unittest.mock import patch
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b'{"jsonrpc":"2.0","id":1,"result":true}'
+        identity = {
+            "identity_verified": True, "managed_session_verified": True,
+            "execution_boundary": "MANAGED_LOCAL_EVM", "identity_fingerprint": "f" * 64,
+            "managed_session_id": "session-1", "chain_id": 31337,
+        }
+        with patch.object(godmode.operation_safety, "require_managed_local_evm", return_value=(True, identity, None)), \
+             patch.object(godmode.godmode_audit_context, "emit") as emit, \
+             patch.object(godmode, "urlopen", return_value=Response()) as opened:
+            result = godmode.rpc("http://127.0.0.1:8545", "anvil_setBalance", ["0x" + "1" * 40, "0x1"])
+        self.assertTrue(result)
+        self.assertEqual(emit.call_count, 2)
+        self.assertEqual(
+            [call.kwargs["status"] for call in emit.call_args_list],
+            ["attempted", "completed"],
+        )
+        payload = emit.call_args_list[0].kwargs["data"]
+        self.assertEqual(payload["execution_boundary"], "MANAGED_LOCAL_EVM")
+        self.assertIn("BLOCKCHAIN_STATE_MUTATION", payload["impact_categories"])
+        self.assertTrue(emit.call_args_list[1].kwargs["data"]["result_received"])
+        opened.assert_called_once()
+
+    def test_godmode_journal_failure_blocks_mutation_before_rpc(self):
+        from unittest.mock import patch
+        identity = {
+            "identity_verified": True, "managed_session_verified": True,
+            "execution_boundary": "MANAGED_LOCAL_EVM", "identity_fingerprint": "f" * 64,
+            "managed_session_id": "session-1", "chain_id": 31337,
+        }
+        with patch.object(godmode.operation_safety, "require_managed_local_evm", return_value=(True, identity, None)), \
+             patch.object(godmode.godmode_audit_context, "emit", side_effect=RuntimeError("journal unavailable")), \
+             patch.object(godmode, "urlopen") as opened:
+            with self.assertRaisesRegex(RuntimeError, "No RPC request was sent"):
+                godmode.rpc("http://127.0.0.1:8545", "anvil_setBalance", ["0x" + "1" * 40, "0x1"])
+        opened.assert_not_called()
+
+    def test_godmode_rpc_failure_is_recorded_after_durable_attempt(self):
+        from unittest.mock import patch
+        identity = {
+            "identity_verified": True, "managed_session_verified": True,
+            "execution_boundary": "MANAGED_LOCAL_EVM", "identity_fingerprint": "f" * 64,
+            "managed_session_id": "session-1", "chain_id": 31337,
+        }
+        with patch.object(godmode.operation_safety, "require_managed_local_evm", return_value=(True, identity, None)), \
+             patch.object(godmode.godmode_audit_context, "emit") as emit, \
+             patch.object(godmode, "urlopen", side_effect=OSError("RPC offline")) as opened:
+            with self.assertRaisesRegex(OSError, "RPC offline"):
+                godmode.rpc("http://127.0.0.1:8545", "anvil_setBalance", ["0x" + "1" * 40, "0x1"])
+        self.assertEqual(
+            [call.kwargs["status"] for call in emit.call_args_list],
+            ["attempted", "failed"],
+        )
+        opened.assert_called_once()
+
+    def test_godmode_unknown_rpc_mutation_is_blocked(self):
+        with patch.object(godmode, "urlopen") as opened:
+            with self.assertRaisesRegex(RuntimeError, "Unknown effects are blocked"):
+                godmode.rpc("http://127.0.0.1:8545", "vendor_mutateVault", [])
+        opened.assert_not_called()
+
     def test_registry_covers_all_44_numbered_capabilities(self):
         self.assertEqual(len(godmode.CAPABILITIES), 44)
         self.assertEqual([row[0] for row in godmode.CAPABILITIES], list(range(1, 45)))

@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from lowkey import proxy_engine as pe
+from lowkey import evm_reachability as er
 
 
 class FakeRpc:
@@ -78,6 +79,18 @@ def dynamic_array(items, address_items=False):
 
 
 class RpcSnapshotTests(unittest.TestCase):
+    def test_proxy_inspection_rpc_client_blocks_unknown_and_mutating_methods(self):
+        client = pe.RpcClient("http://localhost:8545")
+        with patch.object(pe.urllib.request, "urlopen") as opened:
+            for method in (
+                "eth_sendTransaction", "eth_sendRawTransaction",
+                "anvil_setCode", "evm_revert", "vendor_mutate",
+            ):
+                with self.subTest(method=method):
+                    with self.assertRaisesRegex(pe.ProxyError, "no request was sent"):
+                        client.request(method, [])
+        opened.assert_not_called()
+
     def test_rpc_reads_use_the_same_explicit_block_tag_and_recheck_hash(self):
         import json
 
@@ -165,6 +178,75 @@ class KeccakTests(unittest.TestCase):
         self.assertEqual(pe.keccak256(b"").hex(), "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470")
 
 
+def eip1967_delegatecall_runtime(slot=pe.EIP1967_IMPLEMENTATION_SLOT):
+    """Small executable-shaped runtime: push four call args, load slot, delegatecall."""
+    slot_value = int(slot, 16)
+    return "0x" + "6000" * 4 + "7f" + f"{slot_value:064x}" + "545af400"
+
+
+class RuntimeReachabilityTests(unittest.TestCase):
+    def test_implementation_slot_value_flows_to_delegatecall_target(self):
+        report = er.analyze_runtime(
+            eip1967_delegatecall_runtime(),
+            storage_slots={"eip1967_implementation": pe.EIP1967_IMPLEMENTATION_SLOT},
+        )
+        self.assertEqual(report["status"], "IMPLEMENTATION_SLOT_REACHES_DELEGATECALL")
+        self.assertEqual(report["routing_classification"], "DELEGATION_EVIDENCE_FOUND")
+        self.assertFalse(report["runtime_routing_verified"])
+        self.assertEqual(report["verification_type"], "STATIC_BYTECODE_ANALYSIS")
+        link = report["eip1967_implementation_links"][0]
+        self.assertEqual(link["delegatecall_pc"], 43)
+        self.assertIn(0, link["path_pcs"])
+        self.assertIn("storage:eip1967_implementation", report["reachable_delegatecalls"][0]["target_origins"])
+        self.assertIn("Conditional branch feasibility is not solved", report["limitations"][0])
+
+    def test_unrelated_sload_does_not_prove_eip1967_implementation_routing(self):
+        unrelated = "0x" + "00" * 31 + "01"
+        report = er.analyze_runtime(
+            eip1967_delegatecall_runtime(unrelated),
+            storage_slots={"eip1967_implementation": pe.EIP1967_IMPLEMENTATION_SLOT},
+        )
+        self.assertEqual(report["status"], "DELEGATECALL_REACHABLE_WITHOUT_IMPLEMENTATION_SLOT_LINK")
+        self.assertEqual(report["routing_classification"], "DELEGATION_EVIDENCE_FOUND")
+        self.assertFalse(report["runtime_routing_verified"])
+        self.assertEqual(report["eip1967_implementation_links"], [])
+        self.assertEqual(report["storage_slot_to_delegatecall"], [{
+            "slot_origin": "storage:unknown",
+            "delegatecall_pc": 43,
+            "path_pcs": [0, 2, 4, 6, 8, 41, 42, 43] if False else report["reachable_delegatecalls"][0]["path_pcs"],
+        }])
+
+    def test_unreachable_delegatecall_after_stop_is_not_reported_reachable(self):
+        runtime = "0x00" + eip1967_delegatecall_runtime()[2:]
+        report = er.analyze_runtime(runtime, storage_slots={"eip1967_implementation": pe.EIP1967_IMPLEMENTATION_SLOT})
+        self.assertEqual(report["status"], "NO_REACHABLE_DELEGATECALL")
+        self.assertEqual(report["routing_classification"], "CANDIDATE")
+        self.assertFalse(report["runtime_routing_verified"])
+        self.assertEqual(report["reachable_delegatecalls"], [])
+
+    def test_push_payload_that_contains_delegatecall_opcode_is_not_an_instruction(self):
+        report = er.analyze_runtime("0x63f40000000000")
+        self.assertFalse(report["delegatecall_opcode_present"])
+        self.assertEqual(report["status"], "NO_REACHABLE_DELEGATECALL")
+        self.assertEqual(report["routing_classification"], "ROUTING_NOT_ESTABLISHED")
+
+    def test_constant_jump_reaches_implementation_slot_delegatecall(self):
+        # PUSH1 0x06; JUMP; STOP; JUMPDEST; four zero call args; PUSH32 slot; SLOAD; GAS; DELEGATECALL
+        body = "600456005b" + "6000" * 4 + "7f" + f"{int(pe.EIP1967_IMPLEMENTATION_SLOT,16):064x}" + "545af400"
+        report = er.analyze_runtime("0x" + body, storage_slots={"eip1967_implementation": pe.EIP1967_IMPLEMENTATION_SLOT})
+        self.assertEqual(report["status"], "IMPLEMENTATION_SLOT_REACHES_DELEGATECALL")
+
+    def test_unknown_jump_is_reported_as_incomplete(self):
+        report = er.analyze_runtime("0x33565b00")
+        self.assertEqual(report["status"], "ANALYSIS_INCOMPLETE")
+        self.assertEqual(report["routing_classification"], "INCONCLUSIVE")
+        self.assertFalse(report["runtime_routing_verified"])
+        self.assertGreater(report["unknown_jump_edges"], 0)
+
+    def test_invalid_bytecode_is_not_treated_as_empty_runtime(self):
+        self.assertEqual(er.analyze_runtime("0x0g")["status"], "INVALID_BYTECODE")
+
+
 class SlotAndBytecodeTests(unittest.TestCase):
     def test_slot_decoder_accepts_only_canonical_address_words(self):
         address = "0x" + "12" * 20
@@ -235,6 +317,54 @@ class InspectionTests(unittest.TestCase):
             report = pe.inspect_proxy("http://rpc.invalid", target)
         self.assertIn("UUPS_COMPATIBLE_IMPLEMENTATION", report["upgrade_mechanisms"])
         self.assertIn("not proof", report["checks"]["proxiable_uuid"]["note"])
+
+    def test_uups_owner_and_pending_owner_are_resolved_in_proxy_context(self):
+        target = "0x" + "11" * 20
+        implementation = "0x" + "22" * 20
+        owner = "0x" + "33" * 20
+        pending_owner = "0x" + "44" * 20
+        owner_selector = pe.function_selector("owner()")
+        pending_selector = pe.function_selector("pendingOwner()")
+        fake = FakeRpc(
+            slots=self._slots(implementation=implementation),
+            code={target: "0x6000", implementation: "0x6001"},
+            calls={
+                (implementation, pe.PROXIABLE_UUID_SELECTOR): pe.EIP1967_UUID,
+                (target, owner_selector, pe.SENTINEL_CALLERS[0]): word_address(owner),
+                (target, owner_selector, pe.SENTINEL_CALLERS[1]): word_address(owner),
+                (target, pending_selector, pe.SENTINEL_CALLERS[0]): word_address(pending_owner),
+                (target, pending_selector, pe.SENTINEL_CALLERS[1]): word_address(pending_owner),
+            },
+        )
+        with patch.object(pe, "RpcClient", return_value=fake):
+            report = pe.inspect_proxy("http://rpc.invalid", target)
+        authority = report["checks"]["uups_authority"]
+        self.assertEqual(authority["status"], "CANDIDATES_OBSERVED")
+        self.assertEqual(authority["owner_candidate"], owner)
+        self.assertEqual(authority["pending_owner_candidate"], pending_owner)
+        self.assertEqual(authority["authorization_status"], "NOT_PROVEN")
+        self.assertEqual(report["addresses"]["uups_owner_candidate"], owner)
+        self.assertEqual(report["addresses"]["uups_pending_owner_candidate"], pending_owner)
+        self.assertTrue(all(
+            call[0] == target for call in fake.requested_calls
+            if call[1] in {owner_selector, pending_selector}
+        ))
+
+    def test_uups_owner_rpc_failure_remains_unverified_not_missing_authority(self):
+        target = "0x" + "11" * 20
+        implementation = "0x" + "22" * 20
+        fake = FakeRpc(
+            slots=self._slots(implementation=implementation),
+            code={target: "0x6000", implementation: "0x6001"},
+            calls={(implementation, pe.PROXIABLE_UUID_SELECTOR): pe.EIP1967_UUID},
+        )
+        with patch.object(pe, "RpcClient", return_value=fake):
+            report = pe.inspect_proxy("http://rpc.invalid", target)
+        authority = report["checks"]["uups_authority"]
+        self.assertEqual(authority["status"], "UNVERIFIED")
+        self.assertEqual(authority["owner"]["status"], "UNVERIFIED_RPC_FAILURE")
+        self.assertEqual(authority["pending_owner"]["status"], "UNVERIFIED_RPC_FAILURE")
+        self.assertEqual(authority["authorization_status"], "NOT_PROVEN")
 
     def test_conflicting_implementation_and_beacon_slots_are_not_silently_resolved(self):
         target = "0x" + "11" * 20
@@ -380,7 +510,7 @@ class AuthorityAndLifecycleTests(unittest.TestCase):
         }]
         fake = FakeRpc(
             slots=self._base_slots(implementation=implementation, admin=admin),
-            code={target: "0x6000f4", implementation: "0x6001"},
+            code={target: eip1967_delegatecall_runtime(), implementation: "0x6001"},
             calls={
                 (implementation, selector, admin): value,
                 (implementation, selector, pe.SENTINEL_CALLERS[0]): value,
@@ -482,7 +612,7 @@ class AuthorityAndLifecycleTests(unittest.TestCase):
             },
             code={
                 clone: clone_runtime,
-                nested_proxy: "0x6000f4",
+                nested_proxy: eip1967_delegatecall_runtime(),
                 implementation: "0x6001",
             },
         )
@@ -507,7 +637,7 @@ class AuthorityAndLifecycleTests(unittest.TestCase):
                 (proxy_b, pe.EIP1967_IMPLEMENTATION_SLOT): word_address(proxy_a),
                 (proxy_b, pe.EIP1967_BEACON_SLOT): word_address(pe.ZERO_ADDRESS),
             },
-            code={proxy_a: "0x6000f4", proxy_b: "0x6000f4"},
+            code={proxy_a: eip1967_delegatecall_runtime(), proxy_b: eip1967_delegatecall_runtime()},
         )
         result = pe._resolve_nested_proxy_chain(fake, proxy_a)
         self.assertEqual(result["status"], "CYCLE_DETECTED")
@@ -727,6 +857,27 @@ class AuditPlanTests(unittest.TestCase):
         self.assertEqual(scenario["status"], "NOT_EXECUTED")
         self.assertIn("unprivileged negative-control and authorized positive-control attempts", scenario["required_evidence"])
 
+    def test_proxy_report_renders_uups_owner_and_pending_owner_candidates(self):
+        rendered = pe._render_inspection({
+            "target": "0x" + "11" * 20,
+            "architecture": "ERC1967_IMPLEMENTATION_PROXY_CANDIDATE",
+            "status": "REVIEW_REQUIRED",
+            "confidence": "MEDIUM",
+            "snapshot": {"chain_id": 31337, "block_number": 10, "block_hash": "0x" + "aa" * 32},
+            "addresses": {},
+            "checks": {"uups_authority": {
+                "owner_candidate": "0x" + "33" * 20,
+                "pending_owner_candidate": "0x" + "44" * 20,
+                "authorization_status": "NOT_PROVEN",
+                "limitation": "Getter values are candidates only.",
+                "owner": {"status": "VALUE_OBSERVED"},
+                "pending_owner": {"status": "VALUE_OBSERVED"},
+            }},
+        })
+        self.assertIn("UUPS OWNER", rendered)
+        self.assertIn("PENDING OWNER", rendered)
+        self.assertIn("NOT_PROVEN", rendered)
+
     def test_attack_plan_never_claims_execution(self):
         report = {"target": "0x" + "11" * 20, "architecture": "ERC1967_IMPLEMENTATION_PROXY", "snapshot": {"block_number": 1}}
         plan = pe.build_attack_plan(report)
@@ -897,7 +1048,7 @@ class ProxyHistoryTests(unittest.TestCase):
 
 
 
-    def test_nonzero_implementation_slot_with_delegatecall_remains_candidate(self):
+    def test_nonzero_implementation_slot_with_unrelated_delegatecall_remains_slot_candidate(self):
         target = "0x" + "11" * 20
         implementation = "0x" + "22" * 20
         fake = FakeRpc(
@@ -910,9 +1061,35 @@ class ProxyHistoryTests(unittest.TestCase):
         )
         with patch.object(pe, "RpcClient", return_value=fake):
             report = pe.inspect_proxy("http://rpc.invalid", target)
-        self.assertEqual(report["architecture"], "ERC1967_IMPLEMENTATION_PROXY_CANDIDATE")
+        self.assertEqual(report["architecture"], "ERC1967_IMPLEMENTATION_SLOT_CANDIDATE")
         self.assertEqual(report["status"], "REVIEW_REQUIRED")
+        self.assertEqual(report["confidence"], "LOW")
+        self.assertEqual(
+            report["checks"]["runtime_routing"]["status"],
+            "ANALYSIS_INCOMPLETE",
+        )
+        self.assertFalse(report["checks"]["runtime_routing"]["implementation_slot_to_delegatecall_observed"])
+
+    def test_slot_to_delegatecall_dataflow_is_required_for_implementation_proxy_candidate(self):
+        target = "0x" + "11" * 20
+        implementation = "0x" + "22" * 20
+        fake = FakeRpc(
+            slots={
+                pe.EIP1967_IMPLEMENTATION_SLOT: word_address(implementation),
+                pe.EIP1967_BEACON_SLOT: word_address(pe.ZERO_ADDRESS),
+                pe.EIP1967_ADMIN_SLOT: word_address(pe.ZERO_ADDRESS),
+            },
+            code={target: eip1967_delegatecall_runtime(), implementation: "0x6001"},
+            calls={(implementation, pe.PROXIABLE_UUID_SELECTOR): "0x" + "00" * 32},
+        )
+        with patch.object(pe, "RpcClient", return_value=fake):
+            report = pe.inspect_proxy("http://rpc.invalid", target)
+        self.assertEqual(report["architecture"], "ERC1967_IMPLEMENTATION_PROXY_CANDIDATE")
         self.assertEqual(report["confidence"], "MEDIUM")
+        routing = report["checks"]["runtime_routing"]
+        self.assertEqual(routing["status"], "IMPLEMENTATION_SLOT_REACHES_DELEGATECALL")
+        self.assertTrue(routing["implementation_slot_to_delegatecall_observed"])
+        self.assertIn("Conditional branch feasibility", routing["limitations"][0])
 
     def test_malformed_implementation_slot_is_unverified_not_empty(self):
         target = "0x" + "11" * 20

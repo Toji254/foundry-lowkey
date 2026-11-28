@@ -83,55 +83,13 @@ if [[ "${1:-}" == "cheat" && "${2:-}" == "fingerprint" ]]; then
     exec python3 "$HOME/.lowkey/command_wrapper.py" "cheat" -- python3 "$HOME/.lowkey/godmode.py" cheat-fingerprint "$@"
 fi
 
-# Root help includes the evidence-first Godmode command catalogue as a second section.
-# Keep the primary Lowkey help output unchanged, then append the installed Godmode index.
+# Root help is the concise everyday guide. Advanced tools stay available via
+# `lk capabilities` and command-family help; do not append the entire specialist
+# catalogue to every beginner's first screen.
 if [[ "$#" -eq 1 ]]; then
     case "${1:-}" in
         --h|--help|-h|help)
-            python3 "$HOME/.lowkey/lk.py" "$@"
-            python3 "$HOME/.lowkey/godmode.py"
-            cat <<'LOWKEY_SOURCE_HELP'
-
-Compiler AST evidence:
-  lk ast doctor              Read-only compiler AST readiness check
-  lk ast setup               Enable AST/build-info, rebuild and verify
-
-Hardhat project setup:
-  lk hardhat init
-  lk hardhat doctor           Read-only Hardhat readiness report
-  lk build
-  lk test
-  lk clean
-
-Source relationship navigation:
-  lk link                       Show the protocol architecture graph
-  lk link OrderBook --depth 2   Focus the graph on one contract
-  lk link --only calls          Show cross-contract call relationships
-  lk link --only storage        Show state readers and writers
-  lk link --format html         Generate the interactive offline graph
-  lk link --serve               Open the local workspace and import source projects
-  lk link --github URL --format html
-                                Clone and graph a GitHub repository
-  lk link --archive FILE.zip --format html
-                                Import and graph a Solidity ZIP archive
-  lk link --list                Browse the searchable declaration inventory
-  lk link --help                Full flags, use cases and copy-paste examples
-  lk trace source --help        Source-call traversal, detail views and depth options
-  lk fn --flow --help           Incoming/outgoing asset-flow filter guide
-  lk link OrderBook
-  lk link Vault.positions
-  lk link 'Vault.withdraw(uint256)' --depth 3
-  lk trace source Vault.withdraw
-  lk trace source 'Vault.withdraw(uint256)' --depth 5
-  lk link OrderBook --only calls|storage|reads|writes|imports|assets
-  lk fn --flow in|out|both --asset eth|erc20|all
-  lk flow eth                   Map native ETH ingress, call paths and exit attempts
-  lk flow eth --h               Explain ETH-flow recon and its evidence limits
-
-Static links describe source relationships, not proof that a path executed.
-Use lk trace to investigate actual transaction execution.
-LOWKEY_SOURCE_HELP
-            exit 0
+            exec python3 "$HOME/.lowkey/lk.py" "$@"
             ;;
     esac
 fi

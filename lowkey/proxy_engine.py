@@ -11,9 +11,16 @@ import json
 import re
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 from pathlib import Path
 from typing import Any
+
+try:
+    import evm_reachability
+    import operation_safety
+except ImportError:
+    from lowkey import evm_reachability, operation_safety
 
 EIP1967_IMPLEMENTATION_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
 EIP1967_BEACON_SLOT = "0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50"
@@ -180,6 +187,22 @@ class RpcClient:
         self._request_id = 0
 
     def request(self, method: str, params: list[Any] | None = None) -> Any:
+        # Proxy inspection is deliberately a read/trace client, not a generic
+        # RPC tunnel. Every method used by this module is allowlisted here so a
+        # future helper or user-controlled value cannot turn it into a mutation
+        # transport.
+        normalized_method = str(method or "").strip().casefold()
+        allowed_methods = {
+            "eth_chainid", "eth_blocknumber", "eth_getblockbynumber",
+            "eth_getcode", "eth_getstorageat", "eth_call",
+            "eth_gettransactionbyhash", "eth_gettransactionreceipt",
+            "eth_getlogs", "debug_tracecall", "debug_tracetransaction",
+            "trace_call", "trace_transaction",
+        }
+        if normalized_method not in allowed_methods:
+            raise ProxyError(
+                f"RPC method {method!r} is not allowlisted for read-only proxy inspection; no request was sent."
+            )
         self._request_id += 1
         payload = json.dumps({
             "jsonrpc": "2.0", "id": self._request_id,
@@ -347,6 +370,63 @@ def _probe_owner_getter(client: RpcClient, address: str) -> dict[str, Any]:
         "status": status,
         "probes": probes,
         "limitation": "No consistent canonical owner() address was decoded; reverts and malformed results remain distinct from RPC failure.",
+    }
+
+
+def _probe_address_getter(client: RpcClient, address: str, signature: str) -> dict[str, Any]:
+    """Read an address-valued getter from proxy context using two sentinel callers.
+
+    A consistent value is a candidate only. It does not prove that the getter
+    controls an upgrade path or that its authorization checks are effective.
+    """
+    try:
+        code = client.code(address)
+    except ProxyError as exc:
+        return {"status": "UNVERIFIED", "error": str(exc), "getter": signature}
+    if code == "0x":
+        return {"status": "NO_CODE", "getter": signature}
+    selector = function_selector(signature)
+    probes = []
+    for caller in SENTINEL_CALLERS:
+        attempt = _try_call_detailed(client, address, selector, caller)
+        value = _decode_abi_address(attempt.get("raw")) if attempt["status"] == "SUCCESS" else None
+        status = attempt["status"]
+        if status == "SUCCESS" and value is None:
+            status = "MALFORMED_RESULT"
+        probes.append({
+            "caller": caller,
+            "status": status,
+            "readable": status == "SUCCESS",
+            "value": value,
+            **({"error": attempt["error"]} if attempt.get("error") else {}),
+        })
+    if any(item["status"] == "RPC_ERROR" for item in probes):
+        return {
+            "status": "UNVERIFIED_RPC_FAILURE", "getter": signature, "probes": probes,
+            "limitation": "At least one probe failed at the RPC/provider layer; it is not treated as an EVM revert.",
+        }
+    values = {item["value"] for item in probes if item["status"] == "SUCCESS"}
+    if len(values) == 1 and all(item["status"] == "SUCCESS" for item in probes):
+        value = next(iter(values))
+        if value.lower() == ZERO_ADDRESS:
+            return {
+                "status": "ZERO_VALUE_OBSERVED", "getter": signature, "probes": probes,
+                "limitation": "The getter consistently returned address(0); no non-zero authority candidate was identified.",
+            }
+        return {
+            "status": "VALUE_OBSERVED", "getter": signature, "value_candidate": value,
+            "caller_independence": "CONSISTENT_FOR_TWO_SENTINEL_CALLERS", "probes": probes,
+            "limitation": "A getter value is an observed candidate, not proof of effective upgrade authority.",
+        }
+    if len(values) > 1:
+        status = "CALLER_DEPENDENT"
+    elif all(item["status"] == "REVERT" for item in probes):
+        status = "GETTER_REVERTED_FOR_PROBES"
+    else:
+        status = "UNAVAILABLE"
+    return {
+        "status": status, "getter": signature, "probes": probes,
+        "limitation": "No consistent canonical address was decoded; reverts, malformed results and RPC failures remain distinct.",
     }
 
 
@@ -746,14 +826,23 @@ def _resolve_nested_proxy_chain(
 
         impl = slot_values["implementation"]
         beacon = slot_values["beacon"]
-        if (impl or beacon) and not _has_opcode(runtime, 0xF4):
+        route_analysis = evm_reachability.analyze_runtime(
+            runtime,
+            storage_slots={
+                "eip1967_implementation": EIP1967_IMPLEMENTATION_SLOT,
+                "eip1967_beacon": EIP1967_BEACON_SLOT,
+            },
+        )
+        implementation_route = bool(route_analysis.get("eip1967_implementation_links"))
+        if (impl or beacon) and not implementation_route:
             status = "SLOT_CANDIDATE_ONLY"
             hops.append({
                 "depth": depth,
                 "address": current,
-                "architecture": "EIP1967_SLOT_WITHOUT_DELEGATECALL_EVIDENCE",
+                "architecture": "EIP1967_SLOT_ROUTING_NOT_PROVEN",
                 "implementation_candidate": impl,
                 "beacon_candidate": beacon,
+                "runtime_routing": route_analysis,
             })
             break
         if impl and beacon:
@@ -1004,11 +1093,402 @@ def _diamond_loupe(client: RpcClient, target: str) -> dict[str, Any] | None:
         return None
 
 
+def _normalize_parity_trace_call(payload: Any) -> dict[str, Any] | None:
+    """Convert a Parity/OpenEthereum trace_call result into callTracer shape."""
+    if not isinstance(payload, list) or not payload:
+        return None
+    entries: dict[tuple[int, ...], dict[str, Any]] = {}
+    for item in payload:
+        if not isinstance(item, dict) or str(item.get("type") or "").lower() not in {"call", "create", "suicide"}:
+            continue
+        address = item.get("traceAddress")
+        action = item.get("action") if isinstance(item.get("action"), dict) else {}
+        if not isinstance(address, list) or not isinstance(action, dict):
+            continue
+        try:
+            path = tuple(int(part) for part in address)
+        except (TypeError, ValueError):
+            return None
+        call_type = str(action.get("callType") or item.get("type") or "CALL").upper()
+        row = {
+            "type": call_type,
+            "from": action.get("from"),
+            "to": action.get("to") or action.get("address"),
+            "input": action.get("input") or action.get("init") or "0x",
+            "value": action.get("value") or "0x0",
+            "error": item.get("error"),
+            "calls": [],
+            "trace_address": list(path),
+        }
+        entries[path] = row
+    root = entries.get(())
+    if root is None:
+        return None
+    for path, row in sorted(entries.items(), key=lambda pair: (len(pair[0]), pair[0])):
+        if not path:
+            continue
+        parent = entries.get(path[:-1])
+        if parent is None:
+            return None
+        parent["calls"].append(row)
+    return root
+
+
+def _trace_method_unsupported(error: Exception) -> bool:
+    message = str(error).lower()
+    return any(marker in message for marker in (
+        "method not found", "not supported", "does not exist", "unknown method",
+        "invalid params", "unsupported", "not available", "unrecognized method",
+    ))
+
+
+def verify_runtime_routing(
+    rpc_url: str,
+    proxy: str,
+    expected_implementation: str,
+    calldata: str,
+    *,
+    caller: str,
+    value: int = 0,
+    requested_block: int | None = None,
+) -> dict[str, Any]:
+    """Execute one read-only debug_traceCall and correlate its callTracer path."""
+    result: dict[str, Any] = {
+        "status": "UNVERIFIED",
+        "runtime_routing_verified": False,
+        "verification_type": "RUNTIME_TRACE_EVIDENCE",
+        "trace_method": "debug_traceCall",
+        "proxy": proxy,
+        "expected_implementation": expected_implementation,
+        "selector": str(calldata or "")[:10].lower(),
+        "limitations": [
+            "Runtime trace conclusions apply only to the exact calldata, caller, value and pinned block in this report.",
+            "A single selector trace does not prove all proxy selectors or branches share the same route.",
+        ],
+    }
+    if not is_address(proxy) or not is_address(expected_implementation) or not is_address(caller):
+        result["status"] = "INVALID_PROBE_CONTEXT"
+        return result
+    if _hex_bytes(calldata) is None or len(calldata) < 10:
+        result["status"] = "INVALID_CALLDATA"
+        return result
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        result["status"] = "INVALID_VALUE"
+        return result
+    client = RpcClient(rpc_url)
+    try:
+        snapshot = client.pin(requested_block)
+        expected_code = client.code(expected_implementation)
+        if expected_code == "0x":
+            result.update({
+                "status": "EXPECTED_IMPLEMENTATION_HAS_NO_CODE",
+                "snapshot": snapshot,
+                "limitations": result["limitations"] + ["The expected implementation has no runtime code at the pinned block."],
+            })
+            return result
+        genesis = client.request("eth_getBlockByNumber", ["0x0", False])
+        genesis_hash = str(genesis.get("hash") or "").lower() if isinstance(genesis, dict) else None
+        network = {
+            "chain_id": client.chain_id,
+            "genesis_hash": genesis_hash,
+            "identity_block_hash": snapshot.get("block_hash"),
+            "rpc_host": _normalized_rpc_host(rpc_url),
+            "endpoint_fingerprint": operation_safety._normalized_rpc_identity(rpc_url).get("endpoint_fingerprint"),
+        }
+        identity = operation_safety.identify_network(
+            rpc_url, chain_id=client.chain_id, genesis_hash=genesis_hash,
+        )
+        network["identity_fingerprint"] = identity.get("identity_fingerprint")
+        network["identity_verified"] = bool(identity.get("identity_verified"))
+        network["managed_session_verified"] = False
+        network["identity_scope"] = "CHAIN_GENESIS_AND_RPC_ENDPOINT_ONLY; PROCESS_OWNERSHIP_NOT_ESTABLISHED"
+        tx = {
+            "to": proxy,
+            "from": caller,
+            "data": calldata.lower(),
+            "value": hex(value),
+        }
+        trace_method = "debug_traceCall"
+        trace_kind = "CALL_TRACER"
+        trace = None
+        primary_error = None
+        try:
+            trace = client.request("debug_traceCall", [
+                tx,
+                client.block_tag,
+                {"tracer": "callTracer", "timeout": "20s"},
+            ])
+        except ProxyError as exc:
+            primary_error = exc
+            if not _trace_method_unsupported(exc):
+                result.update({
+                    "status": "TRACE_ERROR",
+                    "snapshot": snapshot,
+                    "network": network,
+                    "rpc_error": str(exc),
+                    "runtime_routing_verified": False,
+                    "limitations": result["limitations"] + ["debug_traceCall returned an RPC execution error; no alternate trace format was substituted."],
+                })
+                return result
+            # Parity/OpenEthereum compatible trace_call is an independent
+            # runtime trace source. It is not replaced by static bytecode.
+            trace_method = "trace_call"
+            trace_kind = "PARITY_TRACE_CALL"
+            try:
+                parity_payload = client.request("trace_call", [tx, ["trace"], client.block_tag])
+                trace = _normalize_parity_trace_call(parity_payload)
+                if trace is None:
+                    raise ProxyError("RPC trace_call returned an unsupported or incomplete trace format.")
+            except ProxyError as parity_error:
+                result.update({
+                    "status": "TRACE_UNSUPPORTED" if _trace_method_unsupported(parity_error) else "TRACE_ERROR",
+                    "snapshot": snapshot,
+                    "network": network,
+                    "rpc_error": f"debug_traceCall: {primary_error}; trace_call: {parity_error}",
+                    "runtime_routing_verified": False,
+                    "limitations": result["limitations"] + ["Neither debug_traceCall callTracer nor Parity trace_call produced a usable runtime call tree. Static evidence was not substituted."],
+                })
+                return result
+
+        analysis = evm_reachability.analyze_call_trace(
+            trace,
+            proxy=proxy,
+            expected_implementation=expected_implementation,
+            calldata=calldata,
+            caller=caller,
+            value=value,
+            block_number=snapshot.get("block_number"),
+            block_hash=snapshot.get("block_hash"),
+            chain_id=client.chain_id,
+            trace_method=trace_method,
+        )
+        analysis["trace_kind"] = trace_kind
+        if not client.verify_snapshot():
+            analysis.update({
+                "status": "BLOCK_SNAPSHOT_CHANGED",
+                "runtime_routing_verified": False,
+                "limitations": list(analysis.get("limitations") or []) + [
+                    "The pinned block hash changed while the trace was collected; runtime evidence is discarded as inconclusive."
+                ],
+            })
+        code_hash = hashlib.sha256(bytes.fromhex(expected_code[2:])).hexdigest()
+        analysis["snapshot"] = snapshot
+        analysis["network"] = network
+        analysis["expected_implementation_code_sha256"] = code_hash
+        analysis["trace_result_sha256"] = hashlib.sha256(
+            json.dumps(trace, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        analysis["trace_evidence"] = {
+            "method": trace_method,
+            "trace_kind": trace_kind,
+            "transaction_broadcast": False,
+            "state_persisted": False,
+            "request": {
+                "to": proxy,
+                "from": caller,
+                "selector": calldata[:10].lower(),
+                "calldata_sha256": hashlib.sha256(bytes.fromhex(calldata[2:])).hexdigest(),
+                "value_wei": str(value),
+                "block_number": snapshot.get("block_number"),
+                "block_hash": snapshot.get("block_hash"),
+            },
+        }
+        return analysis
+    except ProxyError as exc:
+        result.update({"status": "TRACE_ERROR", "rpc_error": str(exc), "runtime_routing_verified": False})
+        return result
+
+
+def verify_runtime_transaction_routing(
+    rpc_url: str,
+    transaction_hash: str,
+    proxy: str,
+    expected_implementation: str,
+) -> dict[str, Any]:
+    """Verify proxy routing observed in one already-mined transaction trace.
+
+    This performs only RPC reads/tracing. It never submits a transaction. The
+    transaction must target the requested proxy; evidence is pinned to the
+    receipt's block hash and exact calldata/sender/value.
+    """
+    result: dict[str, Any] = {
+        "status": "UNVERIFIED",
+        "runtime_routing_verified": False,
+        "verification_type": "RUNTIME_TRACE_EVIDENCE",
+        "trace_method": "debug_traceTransaction",
+        "transaction_hash": str(transaction_hash or "").lower(),
+        "proxy": proxy,
+        "expected_implementation": expected_implementation,
+    }
+    if not re.fullmatch(r"0x[0-9a-fA-F]{64}", str(transaction_hash or "")):
+        result["status"] = "INVALID_TRANSACTION_HASH"
+        return result
+    if not is_address(proxy) or not is_address(expected_implementation):
+        result["status"] = "INVALID_PROBE_CONTEXT"
+        return result
+    client = RpcClient(rpc_url)
+    try:
+        transaction = client.request("eth_getTransactionByHash", [transaction_hash])
+        receipt = client.request("eth_getTransactionReceipt", [transaction_hash])
+        if not isinstance(transaction, dict) or not isinstance(receipt, dict):
+            result["status"] = "TRANSACTION_NOT_MINED_OR_NOT_FOUND"
+            return result
+        tx_to = str(transaction.get("to") or "").lower()
+        tx_from = str(transaction.get("from") or "").lower()
+        calldata = str(transaction.get("input") or transaction.get("data") or "").lower()
+        value = _trace_quantity(transaction.get("value"))
+        block_number = _trace_quantity(receipt.get("blockNumber"))
+        block_hash = str(receipt.get("blockHash") or "").lower()
+        if tx_to != str(proxy).lower():
+            result.update({
+                "status": "TRANSACTION_TARGET_MISMATCH",
+                "transaction_to": tx_to,
+                "transaction_from": tx_from,
+                "receipt_block_number": block_number,
+                "receipt_block_hash": block_hash,
+            })
+            return result
+        if not is_address(tx_from) or value is None or not calldata.startswith("0x") or len(calldata) < 10:
+            result["status"] = "TRANSACTION_CONTEXT_INCOMPLETE"
+            return result
+        if block_number is None or not re.fullmatch(r"0x[0-9a-f]{64}", block_hash):
+            result["status"] = "RECEIPT_BLOCK_CONTEXT_INVALID"
+            return result
+        snapshot = client.pin(block_number)
+        if str(snapshot.get("block_hash") or "").lower() != block_hash:
+            result.update({
+                "status": "RECEIPT_BLOCK_HASH_MISMATCH",
+                "snapshot": snapshot,
+                "receipt_block_hash": block_hash,
+                "runtime_routing_verified": False,
+            })
+            return result
+        expected_code = client.code(expected_implementation)
+        if expected_code == "0x":
+            result.update({"status": "EXPECTED_IMPLEMENTATION_HAS_NO_CODE", "snapshot": snapshot})
+            return result
+        genesis = client.request("eth_getBlockByNumber", ["0x0", False])
+        genesis_hash = str(genesis.get("hash") or "").lower() if isinstance(genesis, dict) else None
+        network = {
+            "chain_id": client.chain_id,
+            "genesis_hash": genesis_hash,
+            "rpc_host": _normalized_rpc_host(rpc_url),
+            "endpoint_fingerprint": operation_safety._normalized_rpc_identity(rpc_url).get("endpoint_fingerprint"),
+        }
+        identity = operation_safety.identify_network(
+            rpc_url, chain_id=client.chain_id, genesis_hash=genesis_hash,
+        )
+        network["identity_fingerprint"] = identity.get("identity_fingerprint")
+        network["identity_verified"] = bool(identity.get("identity_verified"))
+        network["managed_session_verified"] = False
+        network["identity_scope"] = "CHAIN_GENESIS_AND_RPC_ENDPOINT_ONLY; PROCESS_OWNERSHIP_NOT_ESTABLISHED"
+        trace_method = "debug_traceTransaction"
+        trace_kind = "CALL_TRACER"
+        trace = None
+        primary_error = None
+        try:
+            trace = client.request("debug_traceTransaction", [
+                transaction_hash,
+                {"tracer": "callTracer", "timeout": "20s"},
+            ])
+        except ProxyError as exc:
+            primary_error = exc
+            if not _trace_method_unsupported(exc):
+                result.update({"status": "TRACE_ERROR", "rpc_error": str(exc), "snapshot": snapshot, "network": network})
+                return result
+            trace_method = "trace_transaction"
+            trace_kind = "PARITY_TRACE_TRANSACTION"
+            try:
+                payload = client.request("trace_transaction", [transaction_hash])
+                trace = _normalize_parity_trace_call(payload)
+                if trace is None:
+                    raise ProxyError("RPC trace_transaction returned an unsupported or incomplete trace format.")
+            except ProxyError as parity_error:
+                result.update({
+                    "status": "TRACE_UNSUPPORTED" if _trace_method_unsupported(parity_error) else "TRACE_ERROR",
+                    "rpc_error": f"debug_traceTransaction: {primary_error}; trace_transaction: {parity_error}",
+                    "snapshot": snapshot,
+                    "network": network,
+                    "runtime_routing_verified": False,
+                })
+                return result
+        analysis = evm_reachability.analyze_call_trace(
+            trace,
+            proxy=proxy,
+            expected_implementation=expected_implementation,
+            calldata=calldata,
+            caller=tx_from,
+            value=value,
+            block_number=block_number,
+            block_hash=block_hash,
+            chain_id=client.chain_id,
+            trace_method=trace_method,
+        )
+        analysis["trace_kind"] = trace_kind
+        if not client.verify_snapshot():
+            analysis.update({
+                "status": "BLOCK_SNAPSHOT_CHANGED",
+                "runtime_routing_verified": False,
+                "limitations": list(analysis.get("limitations") or []) + [
+                    "The receipt block hash changed while tracing; this observation is inconclusive."
+                ],
+            })
+        analysis["transaction_hash"] = str(transaction_hash).lower()
+        analysis["transaction_receipt_status"] = receipt.get("status")
+        analysis["receipt_block_number"] = block_number
+        analysis["receipt_block_hash"] = block_hash
+        analysis["snapshot"] = snapshot
+        analysis["network"] = network
+        analysis["expected_implementation_code_sha256"] = hashlib.sha256(bytes.fromhex(expected_code[2:])).hexdigest()
+        analysis["trace_result_sha256"] = hashlib.sha256(
+            json.dumps(trace, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        analysis["trace_evidence"] = {
+            "method": trace_method,
+            "trace_kind": trace_kind,
+            "transaction_hash": str(transaction_hash).lower(),
+            "transaction_previously_broadcast": True,
+            "this_command_broadcast": False,
+            "request": {
+                "to": proxy,
+                "from": tx_from,
+                "selector": calldata[:10],
+                "calldata_sha256": hashlib.sha256(bytes.fromhex(calldata[2:])).hexdigest(),
+                "value_wei": str(value),
+                "block_number": block_number,
+                "block_hash": block_hash,
+            },
+        }
+        return analysis
+    except ProxyError as exc:
+        result.update({"status": "TRACE_ERROR", "rpc_error": str(exc), "runtime_routing_verified": False})
+        return result
+
+
+def _trace_quantity(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        text = str(value)
+        return int(text, 16) if text.lower().startswith("0x") else int(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _normalized_rpc_host(rpc_url: str) -> str | None:
+    try:
+        parsed = urllib.parse.urlsplit(rpc_url)
+        return (parsed.hostname or "").lower() or None
+    except (ValueError, AttributeError):
+        return None
+
+
 def inspect_proxy(
     rpc_url: str,
     target: str,
     requested_block: int | None = None,
     abi: list[dict[str, Any]] | None = None,
+    runtime_probe: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Inspect one target against a consistent block-pinned RPC snapshot."""
     report: dict[str, Any] = {
@@ -1016,6 +1496,9 @@ def inspect_proxy(
         "target": target,
         "status": "UNVERIFIED",
         "architecture": "UNKNOWN",
+        "routing_classification": "INCONCLUSIVE",
+        "runtime_routing_verified": False,
+        "routing_verification_method": "STATIC_BYTECODE_ANALYSIS_ONLY",
         "upgrade_mechanisms": [],
         "confidence": "NONE",
         "snapshot": None,
@@ -1074,16 +1557,53 @@ def inspect_proxy(
             "beacon": beacon,
             "admin": admin_slot,
         }
+        report["storage_evidence_found"] = bool(impl or beacon or admin_slot)
         report["addresses"]["admin_slot_candidate"] = admin_slot
         report["checks"]["upgrade_authority_graph"] = _inspect_upgrade_authority(
             client, target, runtime, admin_slot,
         )
         delegatecall_observed = _has_opcode(runtime, 0xF4)
-        report["checks"]["runtime_routing"] = {
-            "delegatecall_opcode_observed": delegatecall_observed,
-            "status": "DELEGATECALL_OPCODE_PRESENT" if delegatecall_observed else "NO_DELEGATECALL_OPCODE_OBSERVED",
-            "limitation": "Opcode presence is runtime evidence, not proof that a specific EIP-1967 slot is consumed by a reachable dispatch path.",
-        }
+        routing_analysis = evm_reachability.analyze_runtime(
+            runtime,
+            storage_slots={
+                "eip1967_implementation": EIP1967_IMPLEMENTATION_SLOT,
+                "eip1967_beacon": EIP1967_BEACON_SLOT,
+                "eip1967_admin": EIP1967_ADMIN_SLOT,
+            },
+        )
+        implementation_route_links = routing_analysis.get("eip1967_implementation_links") or []
+        beacon_call_links = [
+            call for call in routing_analysis.get("reachable_calls", [])
+            if "storage:eip1967_beacon" in (call.get("target_origins") or [])
+        ]
+        routing_analysis["beacon_slot_to_call_observed"] = beacon_call_links
+        routing_analysis["delegatecall_opcode_observed"] = delegatecall_observed
+        routing_analysis["implementation_slot_to_delegatecall_observed"] = bool(implementation_route_links)
+        routing_analysis["beacon_slot_to_call_observed_status"] = (
+            "BEACON_SLOT_REACHES_CALL" if beacon_call_links else "NOT_OBSERVED"
+        )
+        if routing_analysis.get("status") == "IMPLEMENTATION_SLOT_REACHES_DELEGATECALL":
+            routing_analysis["summary"] = (
+                "The EIP-1967 implementation-slot SLOAD value reaches the DELEGATECALL target "
+                "operand on a conservative control-flow path from runtime entry."
+            )
+        elif routing_analysis.get("status") == "DELEGATECALL_REACHABLE_WITHOUT_IMPLEMENTATION_SLOT_LINK":
+            routing_analysis["summary"] = (
+                "A DELEGATECALL is reachable from runtime entry, but its target is not proven to "
+                "come from the EIP-1967 implementation slot."
+            )
+        elif routing_analysis.get("status") == "ANALYSIS_INCOMPLETE":
+            routing_analysis["summary"] = (
+                "Bytecode routing analysis was incomplete; opcode presence cannot establish a "
+                "reachable route or slot-to-target relationship."
+            )
+        else:
+            routing_analysis["summary"] = "No entry-reachable DELEGATECALL was established by the bounded static analysis."
+        report["checks"]["runtime_routing"] = routing_analysis
+        report["routing_verification_method"] = routing_analysis.get("verification_type") or "STATIC_BYTECODE_ANALYSIS_ONLY"
+        report["runtime_routing_verified"] = False
+        report["routing_classification"] = routing_analysis.get("routing_classification") or "INCONCLUSIVE"
+        delegatecall_reachable = bool(routing_analysis.get("reachable_delegatecalls"))
         if not slot_results["admin"]["valid"]:
             report["checks"]["admin_slot_authority"] = {
                 "status": "UNVERIFIED" if slot_results["admin"]["state"] == "UNREADABLE" else "MALFORMED",
@@ -1116,17 +1636,39 @@ def inspect_proxy(
             report["warnings"].append("Implementation/beacon precedence could not be established because a slot read failed.")
         elif impl:
             report["addresses"]["implementation"] = impl
+            implementation_route_proven = bool(implementation_route_links)
+            if not implementation_route_proven and not delegatecall_reachable:
+                report["routing_classification"] = "STORAGE_EVIDENCE_FOUND"
             report["architecture"] = (
                 "ERC1967_IMPLEMENTATION_PROXY_CANDIDATE"
-                if delegatecall_observed else "ERC1967_IMPLEMENTATION_SLOT_CANDIDATE"
+                if implementation_route_proven else "ERC1967_IMPLEMENTATION_SLOT_CANDIDATE"
             )
-            report["confidence"] = "MEDIUM" if delegatecall_observed else "LOW"
+            report["confidence"] = "MEDIUM" if implementation_route_proven else "LOW"
             report["status"] = "REVIEW_REQUIRED"
-            report["warnings"].append(
-                "A populated EIP-1967 implementation slot is not by itself proof of proxy routing. "
-                + ("Runtime contains DELEGATECALL, but slot consumption/reachability is not proven." if delegatecall_observed
-                   else "Runtime contains no DELEGATECALL opcode, so this is a slot candidate only.")
-            )
+            if implementation_route_proven:
+                report["evidence"].append(
+                    "Runtime CFG/data-flow analysis traced the EIP-1967 implementation-slot SLOAD value "
+                    "to a reachable DELEGATECALL target operand."
+                )
+                report["warnings"].append(
+                    "This is static control-flow/data-flow evidence, not an executed trace. "
+                    "Conditional branch feasibility and selector-specific dispatch remain unproven."
+                )
+            elif delegatecall_observed and delegatecall_reachable:
+                report["warnings"].append(
+                    "A DELEGATECALL is entry-reachable, but its target was not traced to the EIP-1967 "
+                    "implementation slot. Keep this as a slot candidate, not a confirmed ERC-1967 route."
+                )
+            elif delegatecall_observed:
+                report["warnings"].append(
+                    "A DELEGATECALL opcode exists in runtime bytes, but the bounded entry-reachable "
+                    "analysis did not establish a reachable call path or slot-to-target relationship."
+                )
+            else:
+                report["warnings"].append(
+                    "No DELEGATECALL opcode was observed; the populated EIP-1967 implementation slot "
+                    "remains a candidate only."
+                )
             try:
                 impl_code = client.code(impl)
                 report["addresses"]["implementation_has_code"] = impl_code != "0x"
@@ -1152,6 +1694,41 @@ def inspect_proxy(
                 if matches:
                     report["upgrade_mechanisms"].append("UUPS_COMPATIBLE_IMPLEMENTATION")
                     report["evidence"].append("Implementation directly returned the ERC-1967 implementation slot from proxiableUUID().")
+                    # UUPS ownership lives in proxy storage. Query these getters
+                    # through the proxy, not the implementation address, and keep
+                    # the result explicitly at candidate level until the source
+                    # authorization path is independently established.
+                    uups_authority = {
+                        "owner": _probe_address_getter(client, target, "owner()"),
+                        "pending_owner": _probe_address_getter(client, target, "pendingOwner()"),
+                        "authorization_status": "NOT_PROVEN",
+                        "limitation": (
+                            "UUPS compatibility and proxy-context owner getters do not prove that "
+                            "_authorizeUpgrade uses that owner, nor that the upgrade entrypoint is reachable. "
+                            "Verify implementation source and reproduce authorized/unauthorized calls."
+                        ),
+                    }
+                    owner_value = uups_authority["owner"].get("value_candidate")
+                    pending_value = uups_authority["pending_owner"].get("value_candidate")
+                    if owner_value or pending_value:
+                        uups_authority["status"] = "CANDIDATES_OBSERVED"
+                    elif any(
+                        item.get("status") == "UNVERIFIED_RPC_FAILURE"
+                        for item in (uups_authority["owner"], uups_authority["pending_owner"])
+                    ):
+                        uups_authority["status"] = "UNVERIFIED"
+                    else:
+                        uups_authority["status"] = "NO_NONZERO_CANDIDATE_OBSERVED"
+                    if owner_value:
+                        uups_authority["owner_candidate"] = owner_value
+                        report["addresses"]["uups_owner_candidate"] = owner_value
+                    if pending_value:
+                        uups_authority["pending_owner_candidate"] = pending_value
+                        report["addresses"]["uups_pending_owner_candidate"] = pending_value
+                    report["checks"]["uups_authority"] = uups_authority
+                    report["evidence"].append(
+                        "UUPS-compatible implementation detected; owner()/pendingOwner() were probed in proxy context as authority candidates."
+                    )
             except ProxyError as exc:
                 report["checks"]["proxiable_uuid"] = {
                     "status": "UNAVAILABLE",
@@ -1182,15 +1759,13 @@ def inspect_proxy(
                 report["evidence"].append("The EIP-1967 admin slot was successfully read as zero; this does not exclude UUPS or immutable-admin designs.")
         elif beacon:
             report["addresses"]["beacon"] = beacon
-            report["architecture"] = (
-                "ERC1967_BEACON_PROXY_CANDIDATE"
-                if delegatecall_observed else "ERC1967_BEACON_SLOT_CANDIDATE"
-            )
-            report["confidence"] = "MEDIUM" if delegatecall_observed else "LOW"
+            report["architecture"] = "ERC1967_BEACON_SLOT_CANDIDATE"
+            report["confidence"] = "LOW"
             report["status"] = "REVIEW_REQUIRED"
             report["warnings"].append(
-                "A populated EIP-1967 beacon slot and coherent implementation() response do not prove "
-                "that reachable proxy dispatch delegates to the beacon implementation."
+                "A populated EIP-1967 beacon slot is a candidate. Even when the slot value reaches a "
+                "CALL and a DELEGATECALL is reachable, static analysis has not yet proven that the "
+                "beacon's returned implementation address becomes the DELEGATECALL target."
             )
             report["addresses"]["beacon_has_code"] = False
             try:
@@ -1266,21 +1841,22 @@ def inspect_proxy(
                         + ("DELEGATECALL is present, but selector dispatch to the reported facets is not proven." if delegatecall_observed
                            else "No DELEGATECALL opcode was observed; this is a Loupe-interface candidate only.")
                     )
-                elif _has_opcode(runtime, 0xF4):
+                elif delegatecall_reachable:
                     report["architecture"] = "CUSTOM_DELEGATECALL_CANDIDATE"
                     report["confidence"] = "INFERRED"
                     report["status"] = "REVIEW_REQUIRED"
                     report["warnings"].append(
-                        "Runtime contains a DELEGATECALL opcode but no supported standard routing pattern was proven. "
-                        "This is a custom-proxy investigation lead, not a confirmed proxy classification."
+                        "A DELEGATECALL is entry-reachable, but no supported standard slot-to-target routing "
+                        "pattern was proven. This is a custom-proxy investigation lead, not a confirmed classification."
                     )
                 else:
                     report["architecture"] = "DIRECT_OR_UNKNOWN"
                     report["confidence"] = "LOW"
                     report["status"] = "UNCLASSIFIED"
                     report["warnings"].append(
-                        "No supported proxy pattern was proven. This does not exclude custom dispatch, immutable routing, "
-                        "or an unsupported proxy family."
+                        "No supported proxy pattern or entry-reachable DELEGATECALL was proven. "
+                        "A DELEGATECALL opcode may still exist in unreachable or unanalyzed code. "
+                        "This does not exclude custom dispatch, immutable routing, or an unsupported proxy family."
                     )
 
         # ABI signals are kept separate from runtime classification.
@@ -1302,7 +1878,6 @@ def inspect_proxy(
         impl_for_chain = report.get("addresses", {}).get("implementation")
         if impl_for_chain and report.get("architecture") in {
             "ERC1967_IMPLEMENTATION_PROXY_CANDIDATE",
-            "ERC1967_BEACON_PROXY_CANDIDATE",
             "EIP1167_MINIMAL_CLONE",
         }:
             report["nested_proxy_chain"] = _resolve_nested_proxy_chain(client, impl_for_chain)
@@ -1314,13 +1889,61 @@ def inspect_proxy(
                 "limitations": ["Nested routing is not followed from an unverified slot/interface claim."],
             }
 
+        if isinstance(runtime_probe, dict):
+            expected_runtime_impl = (
+                runtime_probe.get("expected_implementation")
+                or report.get("addresses", {}).get("implementation")
+            )
+            if not expected_runtime_impl:
+                report["checks"]["runtime_routing_trace"] = {
+                    "status": "EXPECTED_IMPLEMENTATION_NOT_RESOLVED",
+                    "runtime_routing_verified": False,
+                    "verification_type": "RUNTIME_TRACE_EVIDENCE",
+                    "limitations": ["Static inspection did not resolve an expected implementation address; runtime comparison cannot be established."],
+                }
+            else:
+                trace_report = verify_runtime_routing(
+                    rpc_url,
+                    target,
+                    str(expected_runtime_impl),
+                    str(runtime_probe.get("calldata") or ""),
+                    caller=str(runtime_probe.get("caller") or SENTINEL_CALLERS[0]),
+                    value=int(runtime_probe.get("value") or 0),
+                    requested_block=report.get("snapshot", {}).get("block_number"),
+                )
+                report["checks"]["runtime_routing_trace"] = trace_report
+                if trace_report.get("runtime_routing_verified") is True:
+                    report["routing_classification"] = "RUNTIME_ROUTING_VERIFIED"
+                    report["runtime_routing_verified"] = True
+                    report["routing_verification_method"] = "DEBUG_TRACE_CALL_CALL_TRACER"
+                    report["evidence"].append(
+                        "A selector-specific debug_traceCall callTracer execution from the selected caller reached the expected implementation through a DELEGATECALL frame."
+                    )
+                elif trace_report.get("status") == "TRACE_UNSUPPORTED":
+                    report["warnings"].append("Runtime routing was not verified because the selected RPC does not support the required trace method.")
+
         # Re-check the pinned block hash so a reorg cannot silently mix states.
         try:
             if not client.verify_snapshot():
                 report["status"] = "UNVERIFIED"
+                report["runtime_routing_verified"] = False
+                report["routing_classification"] = "INCONCLUSIVE"
+                runtime_evidence = report.get("checks", {}).get("runtime_routing_trace")
+                if isinstance(runtime_evidence, dict):
+                    runtime_evidence["status"] = "BLOCK_SNAPSHOT_CHANGED"
+                    runtime_evidence["runtime_routing_verified"] = False
+                    runtime_evidence.setdefault("limitations", []).append(
+                        "The enclosing proxy inspection lost its pinned block consistency check; runtime routing is not retained as verified."
+                    )
                 report["warnings"].append("The pinned block hash changed during inspection; discard mixed-state conclusions and retry.")
         except ProxyError as exc:
             report["status"] = "UNVERIFIED"
+            report["runtime_routing_verified"] = False
+            report["routing_classification"] = "INCONCLUSIVE"
+            runtime_evidence = report.get("checks", {}).get("runtime_routing_trace")
+            if isinstance(runtime_evidence, dict):
+                runtime_evidence["runtime_routing_verified"] = False
+                runtime_evidence["status"] = "BLOCK_SNAPSHOT_UNVERIFIED"
             report["errors"].append("Could not verify the pinned block after inspection: " + str(exc))
     except ProxyError as exc:
         report["status"] = "UNVERIFIED"
@@ -2298,6 +2921,13 @@ def _render_inspection(report: dict[str, Any], verbose: bool = False) -> str:
             f"{authority_graph.get('candidate_count', 0)} total / "
             f"{authority_graph.get('proxy_admin_candidate_count', 0)} ProxyAdmin signals"
         )
+    uups_authority = checks.get("uups_authority") or {}
+    if uups_authority:
+        owner = uups_authority.get("owner_candidate") or "not resolved"
+        pending_owner = uups_authority.get("pending_owner_candidate") or "not resolved"
+        lines.append(f"UUPS OWNER     {owner}")
+        lines.append(f"PENDING OWNER  {pending_owner}")
+        lines.append(f"AUTHORIZATION  {uups_authority.get('authorization_status', 'NOT_PROVEN')}")
     transparent = checks.get("transparent_admin_routing") or {}
     if transparent:
         lines.append(f"ADMIN ROUTING    {transparent.get('status')}")
@@ -2314,6 +2944,13 @@ def _render_inspection(report: dict[str, Any], verbose: bool = False) -> str:
     chain = report.get("nested_proxy_chain") or {}
     if chain:
         lines.append(f"NESTED ROUTE     {chain.get('status')}")
+    runtime_trace = checks.get("runtime_routing_trace") or {}
+    if runtime_trace:
+        lines.append(f"RUNTIME ROUTING  {runtime_trace.get('status')}")
+        if runtime_trace.get("selector"):
+            lines.append(f"TESTED SELECTOR  {runtime_trace.get('selector')}")
+        if runtime_trace.get("trace_method"):
+            lines.append(f"TRACE METHOD     {runtime_trace.get('trace_method')}")
     for key, label in (
         ("admin_slot_owner_candidate", "ADMIN OWNER CAND"),
         ("beacon_owner_candidate", "BEACON OWNER CAND"),
@@ -2339,6 +2976,17 @@ def _render_inspection(report: dict[str, Any], verbose: bool = False) -> str:
                 f"  {item.get('namespace_id')} -> {item.get('root_slot')} "
                 f"({item.get('path')}:{item.get('line')})"
             )
+        if uups_authority:
+            lines.append("UUPS PROXY-CONTEXT GETTERS")
+            for key, label in (("owner", "owner()"), ("pending_owner", "pendingOwner()")):
+                probe = uups_authority.get(key) or {}
+                lines.append(f"  {label}: {probe.get('status', 'NOT_CHECKED')}")
+                for attempt in probe.get("probes", []):
+                    lines.append(
+                        f"    caller={attempt.get('caller')} status={attempt.get('status')} "
+                        f"value={attempt.get('value') or '-'}"
+                    )
+            lines.append("  LIMITATION: " + str(uups_authority.get("limitation", "")))
         if authority_graph:
             lines.append("UPGRADE AUTHORITY CANDIDATE GRAPH")
             for candidate in authority_graph.get("candidates", []):
@@ -2613,7 +3261,7 @@ def run_cli(
         return 2
     action = positional.pop(0).lower() if positional and positional[0].lower() in {
         "inspect", "audit", "report", "plan", "attack", "campaign",
-        "validate", "diff", "history", "simulate",
+        "validate", "diff", "history", "simulate", "trace",
     } else "inspect"
     if action == "campaign":
         return _run_proxy_campaign_cli(
@@ -2776,6 +3424,99 @@ def run_cli(
             root = root_resolver()
         except Exception:
             root = None
+
+    if action == "trace":
+        transaction_hash = values.get("--tx-hash") or values.get("--transaction")
+        if transaction_hash:
+            expected_implementation = str(
+                values.get("--implementation")
+                or config.get("implementation")
+                or ""
+            ).strip()
+            if not expected_implementation:
+                print("Usage: lk proxy trace <proxy> --tx-hash 0x... --implementation <address> [--rpc-url URL] [--json]")
+                print("The implementation must be independently resolved or explicitly supplied; no storage-slot assumption is made here.")
+                return 2
+            trace_result = verify_runtime_transaction_routing(
+                rpc,
+                str(transaction_hash),
+                address,
+                expected_implementation,
+            )
+            trace_id = str(trace_result.get("trace_result_sha256") or trace_result.get("transaction_hash") or "unverified")[:16]
+            report = {
+                "schema": "lowkey.proxy.runtime-transaction-trace.v1",
+                "target": address,
+                "snapshot": trace_result.get("snapshot"),
+                "routing_classification": "RUNTIME_ROUTING_VERIFIED" if trace_result.get("runtime_routing_verified") else trace_result.get("status", "INCONCLUSIVE"),
+                "runtime_routing_verified": bool(trace_result.get("runtime_routing_verified")),
+                "checks": {"runtime_routing_trace": trace_result},
+                "limitations": trace_result.get("limitations") or [],
+            }
+            path = _save_report(root, address, f"runtime-transaction-trace-{trace_id}.json", report)
+            if path:
+                report["evidence_path"] = str(path)
+            if "json" in flags:
+                print(json.dumps(report, indent=2, sort_keys=True))
+            else:
+                print("LOWKEY / PROXY TRANSACTION TRACE")
+                print(f"TARGET       {address}")
+                print(f"TRANSACTION  {transaction_hash}")
+                print(f"STATUS       {trace_result.get('status')}")
+                print(f"TRACE        {trace_result.get('trace_method', 'unavailable')}")
+                if trace_result.get("selector"):
+                    print(f"SELECTOR     {trace_result['selector']}")
+                print("ACTION       Trace query only; Lowkey did not submit a transaction.")
+                if path:
+                    print("EVIDENCE     " + str(path))
+            return 0 if trace_result.get("runtime_routing_verified") else 1
+
+        calldata = str(values.get("--calldata") or "").strip()
+        caller = str(values.get("--from") or values.get("--caller") or "").strip()
+        if not calldata or not caller:
+            print(
+                "Usage: lk proxy trace <address> --calldata 0x... --from <caller> "
+                "[--value WEI] [--implementation ADDRESS] [--rpc-url URL] [--block N] [--json]"
+            )
+            print("This performs a read-only debug_traceCall; it does not broadcast or persist state.")
+            return 2
+        try:
+            value_raw = str(values.get("--value") or "0").strip()
+            value = int(value_raw, 16) if value_raw.lower().startswith("0x") else int(value_raw)
+            if value < 0:
+                raise ValueError("negative value")
+        except ValueError:
+            print("LOWKEY ERROR: --value must be a non-negative integer in wei or 0x-prefixed wei quantity.")
+            return 2
+        runtime_probe = {
+            "calldata": calldata,
+            "caller": caller,
+            "value": value,
+            "expected_implementation": values.get("--implementation"),
+        }
+        report = inspect_proxy(
+            rpc,
+            address,
+            requested_block=requested_block,
+            abi=abi,
+            runtime_probe=runtime_probe,
+        )
+        trace_result = (report.get("checks") or {}).get("runtime_routing_trace") or {}
+        trace_id = str(trace_result.get("calldata_sha256") or trace_result.get("trace_result_sha256") or "unverified")[:16]
+        path = _save_report(root, address, f"runtime-trace-{trace_id}.json", report)
+        if path:
+            report["evidence_path"] = str(path)
+        if "json" in flags:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            print(_render_inspection(report, verbose=True))
+            print("TRACE SCOPE     One selector, caller, value and pinned block only.")
+            print("TRANSACTION     Not broadcast; debug_traceCall state is not persisted.")
+            if path:
+                print("EVIDENCE        " + str(path))
+        if trace_result.get("runtime_routing_verified") is True:
+            return 0
+        return 2 if trace_result.get("status") in {"TRACE_UNSUPPORTED", "TRACE_ERROR", "INVALID_PROBE_CONTEXT", "INVALID_CALLDATA", "INVALID_VALUE"} else 1
 
     if action == "simulate":
         print(

@@ -137,6 +137,18 @@ def _storage_context(node: Mapping[str, Any], parent_address: str | None) -> str
     return _address(node.get("to"))
 
 
+def _code_context(node: Mapping[str, Any]) -> str | None:
+    """Return the address whose bytecode executes in this frame.
+
+    Unlike storage context, DELEGATECALL and CALLCODE execute code at the
+    child target while retaining the parent's storage context.
+    """
+    kind = _node_type(node)
+    if kind in {"CREATE", "CREATE2"}:
+        return _address(node.get("createdAddress") or node.get("created_address"))
+    return _address(node.get("to"))
+
+
 def _unsupported(reason: str, *, step_count: int = 0, access_count: int = 0,
                  unmapped_storage_accesses: int = 0, unmatched_frames: int = 0) -> dict[str, Any]:
     return {
@@ -144,6 +156,8 @@ def _unsupported(reason: str, *, step_count: int = 0, access_count: int = 0,
         "backend": "anvil-structlog",
         "reason": reason[:500],
         "frame_storage": {},
+        "frame_execution": {},
+        "source_mapping_supported": False,
         "step_count": step_count,
         "access_count": access_count,
         "unmapped_storage_accesses": unmapped_storage_accesses,
@@ -198,10 +212,24 @@ def normalize_struct_logs(
 
     cursors: dict[int, int] = {}
     frame_storage: dict[int, list[dict[str, Any]]] = {0: []}
+    root_code_address = _code_context(root_node)
+    frame_execution: dict[int, dict[str, Any]] = {
+        0: {
+            "code_address": root_code_address,
+            "storage_address": root_address,
+            "instruction_count": 0,
+            "program_counters": [],
+            "program_counters_truncated": False,
+        }
+    }
+    pc_seen: dict[int, set[int]] = {0: set()}
+    max_unique_program_counters = 8192
+    program_counter_issues = 0
     active = [{
         "depth": root_depth,
         "trace_seq": 0,
         "address": root_address,
+        "code_address": root_code_address,
         "ancestor_reverted": bool(root_node.get("error")),
     }]
     unmapped_storage = 0
@@ -257,15 +285,28 @@ def normalize_struct_logs(
                     else _target_from_step(previous, previous_op)
                 )
             )
+            child_code_address = (
+                _code_context(child_node)
+                if child_seq is not None else _target_from_step(previous, previous_op)
+            )
             child_reverted = bool(parent["ancestor_reverted"] or child_node.get("error"))
             active.append({
                 "depth": depth,
                 "trace_seq": child_seq,
                 "address": child_address,
+                "code_address": child_code_address,
                 "ancestor_reverted": child_reverted,
             })
             if child_seq is not None:
                 frame_storage[child_seq] = []
+                frame_execution[child_seq] = {
+                    "code_address": child_code_address,
+                    "storage_address": child_address,
+                    "instruction_count": 0,
+                    "program_counters": [],
+                    "program_counters_truncated": False,
+                }
+                pc_seen[child_seq] = set()
         elif depth < root_depth:
             return _unsupported(
                 f"structLogs depth {depth} is shallower than root depth {root_depth}.",
@@ -275,6 +316,28 @@ def normalize_struct_logs(
 
         last_depth = depth
         op = str(raw_step.get("op") or "").upper()
+        frame_seq = active[-1]["trace_seq"]
+        raw_pc = raw_step.get("pc")
+        if raw_pc is None or frame_seq is None:
+            program_counter_issues += 1
+        else:
+            try:
+                pc = _quantity(raw_pc, f"structLogs[{index}].pc")
+            except ValueError:
+                program_counter_issues += 1
+            else:
+                frame_row = frame_execution.get(frame_seq)
+                if frame_row is None or not _address(frame_row.get("code_address")):
+                    program_counter_issues += 1
+                else:
+                    frame_row["instruction_count"] += 1
+                    seen = pc_seen.setdefault(frame_seq, set())
+                    if pc not in seen:
+                        if len(seen) >= max_unique_program_counters:
+                            frame_row["program_counters_truncated"] = True
+                        else:
+                            seen.add(pc)
+                            frame_row["program_counters"].append(pc)
         if op not in {"SLOAD", "SSTORE"}:
             continue
         access_count += 1
@@ -290,7 +353,6 @@ def normalize_struct_logs(
             unmapped_storage += 1
             continue
 
-        frame_seq = active[-1]["trace_seq"]
         if frame_seq is None:
             unmapped_storage += 1
             continue
@@ -345,6 +407,32 @@ def normalize_struct_logs(
         "backend": "anvil-structlog",
         "reason": None,
         "frame_storage": {str(key): value for key, value in sorted(frame_storage.items())},
+        "frame_execution": {
+            str(key): {
+                **value,
+                "program_counters": list(value["program_counters"]),
+            }
+            for key, value in sorted(frame_execution.items())
+        },
+        "source_mapping_supported": bool(
+            program_counter_issues == 0
+            and unmatched_frames == 0
+            and frame_execution
+            and len(frame_execution) == len(nodes)
+            and all(
+                _address(value.get("code_address"))
+                and not value.get("program_counters_truncated")
+                for value in frame_execution.values()
+            )
+        ),
+        "source_mapping_limitations": (
+            [] if program_counter_issues == 0 and unmatched_frames == 0
+            else [
+                "Some instruction program counters could not be associated with a validated callTracer frame.",
+                "Source locations require an exact runtime-to-compiler-artifact match in addition to these PCs.",
+            ]
+        ),
+        "program_counter_issues": program_counter_issues,
         "step_count": len(struct_logs),
         "access_count": access_count,
         "read_count": read_count,

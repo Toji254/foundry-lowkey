@@ -1030,25 +1030,83 @@ def _render_external_boundaries(
     print()
 
 
+def _asset_operation_summary(edge: dict[str, Any]) -> str:
+    """Return a compact source-level description of the operation."""
+    operation = str(edge.get("operation_kind") or "").upper()
+    token = str(edge.get("token") or edge.get("asset") or "asset").upper()
+    sender = str(edge.get("sender") or "sender")
+    recipient = str(edge.get("recipient") or "recipient")
+    spender = str(edge.get("spender") or "spender")
+    amount = str(edge.get("amount") or "")
+    token_id = str(edge.get("token_id") or "unknown")
+    token_ids = str(edge.get("token_ids") or "unknown")
+    amounts = str(edge.get("amounts") or "unknown")
+    approved = str(edge.get("approved") or "").lower()
+
+    if operation == "TOKEN_APPROVAL":
+        return f"{token} allowance: allows {spender} to spend {amount or 'an amount'}"
+    if operation == "NFT_APPROVAL":
+        return f"{token} NFT approval: approves {spender} for token #{token_id}"
+    if operation == "NFT_OPERATOR_APPROVAL":
+        action = "revokes" if approved == "false" else "allows"
+        return f"{token} operator permission: {action} {spender} to manage the collection"
+    if operation in {"TOKEN_TRANSFER", "ERC721_TRANSFER", "ERC1155_TRANSFER"}:
+        noun = "NFT" if operation == "ERC721_TRANSFER" else token
+        quantity = f" · amount {amount}" if amount else (f" · token #{token_id}" if token_id and token_id != "unknown" else "")
+        return f"{noun} transfer: from {sender} to {recipient}{quantity}"
+    if operation == "ERC1155_BATCH_TRANSFER":
+        return f"{token} batch transfer: from {sender} to {recipient} · IDs {token_ids} · amounts {amounts}"
+    if operation in {"TOKEN_MINT", "ERC721_MINT", "ERC1155_MINT"}:
+        item = f"NFT #{token_id}" if operation == "ERC721_MINT" else token
+        quantity = f" · amount {amount}" if amount else ""
+        return f"{item} mint: to {recipient}{quantity}"
+    if operation == "ERC1155_BATCH_MINT":
+        return f"{token} batch mint: to {recipient} · IDs {token_ids} · amounts {amounts}"
+    if operation in {"TOKEN_BURN", "ERC721_BURN", "ERC1155_BURN"}:
+        item = f"NFT #{token_id}" if operation == "ERC721_BURN" else token
+        quantity = f" · amount {amount}" if amount else ""
+        return f"{item} burn: from {sender}{quantity}"
+    if operation == "ERC1155_BATCH_BURN":
+        return f"{token} batch burn: from {sender} · IDs {token_ids} · amounts {amounts}"
+    if edge.get("status") == "CAPABILITY":
+        return f"{token}: function can receive this asset"
+    if edge.get("status") == "VALUE_USAGE":
+        return f"{token}: function reads the supplied value"
+    if edge.get("status") == "ASSEMBLY_UNRESOLVED":
+        return f"unknown asset operation: {edge.get('operation') or 'assembly opcode'}"
+    return f"{token} {str(edge.get('direction') or 'unresolved').upper()} · {edge.get('status') or 'unknown operation'}"
+
+
 def _render_asset_flows(values: list[dict[str, Any]], *, limit: int) -> None:
-    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    grouped: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     for edge in values:
         key = (
             str(edge.get("asset") or "unknown").upper(),
             str(edge.get("direction") or "unresolved").upper(),
             str(edge.get("status") or "unknown").upper(),
+            str(edge.get("operation_kind") or "").upper(),
+            str(edge.get("method") or ""),
+            str(edge.get("sender") or ""),
+            str(edge.get("recipient") or ""),
+            str(edge.get("spender") or ""),
+            str(edge.get("amount") or ""),
+            str(edge.get("token_id") or ""),
+            str(edge.get("token_ids") or ""),
+            str(edge.get("amounts") or ""),
+            str(edge.get("approved") or ""),
         )
         grouped.setdefault(key, []).append(edge)
     if not grouped:
         return
-    print(f"ASSET FLOW / CAPABILITY  ({len(grouped)} distinct path type(s))")
-    for (asset, direction, status), group in list(grouped.items())[:limit]:
-        print(f"  • {asset} {direction} · {status}  ({len(group)} source site(s))")
-        locations = list(dict.fromkeys(_location(edge) for edge in group))
+    print(f"ASSET FLOW / CAPABILITY / PERMISSION  ({len(grouped)} distinct operation type(s))")
+    for group in list(grouped.values())[:limit]:
+        edge = group[0]
+        print(f"  • {_asset_operation_summary(edge)}  ({len(group)} source site(s))")
+        locations = list(dict.fromkeys(_location(item) for item in group))
         if locations:
             print("      at: " + ", ".join(locations[:3]))
     if len(grouped) > limit:
-        print(f"  ... {len(grouped) - limit} more asset path type(s)")
+        print(f"  ... {len(grouped) - limit} more asset operation(s)")
     print()
 
 

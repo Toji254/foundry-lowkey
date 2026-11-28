@@ -322,7 +322,7 @@ class GodmodeHelpCoverageTests(unittest.TestCase):
                       "raw signed transactions", "relay URL", "simulation"):
             self.assertIn(token.lower(), rendered.lower())
 
-    def test_root_help_in_launcher_appends_godmode_catalog(self):
+    def test_root_help_stays_concise_and_advanced_catalog_has_a_separate_route(self):
         with tempfile.TemporaryDirectory() as temp_home:
             home = pathlib.Path(temp_home)
             lowkey_dir = home / ".lowkey"
@@ -344,7 +344,8 @@ class GodmodeHelpCoverageTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("BASE LOWKEY HELP", result.stdout)
-            self.assertIn("GODMODE CATALOG MARKER", result.stdout)
+            self.assertNotIn("GODMODE CATALOG MARKER", result.stdout)
+            self.assertIn("capabilities|godmode", LAUNCHER.read_text(encoding="utf-8"))
 
     def test_every_declared_godmode_option_is_visible_in_command_help(self):
         discovered = _parser_arguments_from_source()

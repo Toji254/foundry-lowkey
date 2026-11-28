@@ -211,6 +211,28 @@ def test_actor_selection_is_persisted_inside_its_network_session_only(tmp_path, 
     assert json.loads(manager.state_path.read_text())["managed_sessions"][alpha["id"]]["active_actor"] is None
 
 
+def test_selecting_already_active_actor_is_idempotent_and_does_not_rewrite_registry(tmp_path, monkeypatch):
+    manager, *_ = make_manager(tmp_path, monkeypatch)
+    session = manager.create("already-active")
+    writes = []
+    original_write = manager._write
+
+    def capture_write(state):
+        writes.append(state)
+        return original_write(state)
+
+    monkeypatch.setattr(manager, "_write", capture_write)
+    selected = manager.set_actor(session["id"], "lab-deployer")
+    assert selected["actor"] == "lab-deployer"
+    assert selected["address"] == session["actors"]["lab-deployer"]
+    assert writes == []
+
+    manager.set_actor(session["id"], "anvil-1")
+    assert len(writes) == 1
+    manager.set_actor(session["id"], "anvil-1")
+    assert len(writes) == 1
+
+
 def test_supporting_deployment_operations_are_session_scoped_and_preserve_attempts(tmp_path, monkeypatch):
     manager, *_ = make_manager(tmp_path, monkeypatch)
     alpha = manager.create("alpha")

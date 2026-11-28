@@ -372,6 +372,251 @@ class SourceIndexTests(unittest.TestCase):
         self.assertEqual(set(ambiguous_edge["candidates"]), ambiguous_targets)
         self.assertGreaterEqual(index["summary"]["ambiguous"], 1)
 
+    def test_assembly_erc20_approve_is_an_allowance_operation_not_an_asset_transfer(self):
+        temporary, root = self.fixture()
+        try:
+            self.write(
+                root,
+                "src/AssemblyApproval.sol",
+                """
+                pragma solidity ^0.8.20;
+                interface IERC20 {
+                    function approve(address spender, uint256 value) external returns (bool);
+                }
+                library SafeERC20 {
+                    function _safeApprove(IERC20 token, address spender, uint256 value) internal returns (bool success) {
+                        bytes4 selector = IERC20.approve.selector;
+                        assembly ("memory-safe") {
+                            let fmp := mload(0x40)
+                            mstore(0x00, selector)
+                            mstore(0x04, and(spender, shr(96, not(0))))
+                            mstore(0x24, value)
+                            success := call(gas(), token, 0, 0x00, 0x44, 0x00, 0x20)
+                            mstore(0x40, fmp)
+                        }
+                    }
+                }
+                contract ApprovalVault {
+                    using SafeERC20 for IERC20;
+                    function setSpender(IERC20 token, address spender, uint256 value) external returns (bool) {
+                        return token._safeApprove(spender, value);
+                    }
+                    function approveDirect(IERC20 token, address spender, uint256 value) external {
+                        token.approve(spender, value);
+                    }
+                }
+                """,
+            )
+            index = build_source_index(root, use_cache=False)
+        finally:
+            temporary.cleanup()
+
+        helper = find_symbols(index, "SafeERC20._safeApprove(IERC20,address,uint256)")[0]
+        direct = find_symbols(index, "ApprovalVault.approveDirect(IERC20,address,uint256)")[0]
+        approve_decl = find_symbols(index, "IERC20.approve(address,uint256)")[0]
+        helper_flows = [
+            edge for edge in index["edges"]
+            if edge.get("kind") == "ASSET_FLOW" and edge.get("from") == helper["id"]
+        ]
+        approval = next(edge for edge in helper_flows if edge.get("status") == "APPROVAL_ATTEMPT")
+        self.assertEqual(approval.get("operation_kind"), "TOKEN_APPROVAL")
+        self.assertEqual(approval.get("direction"), "allowance")
+        self.assertEqual(approval.get("method"), "approve")
+        self.assertEqual(approval.get("spender"), "spender")
+        self.assertEqual(approval.get("amount"), "value")
+        self.assertEqual(approval.get("native_value"), "0")
+        self.assertEqual(approval.get("selector"), "IERC20.approve.selector")
+        self.assertFalse(any(edge.get("status") == "ASSEMBLY_UNRESOLVED" for edge in helper_flows))
+
+        decoded_call = next(
+            edge for edge in index["edges"]
+            if edge.get("kind") == "EXTERNAL_CALL" and edge.get("from") == helper["id"]
+            and edge.get("method") == "approve"
+        )
+        self.assertEqual(decoded_call["to"], approve_decl["id"])
+        self.assertEqual(decoded_call["resolution"], "INFERRED")
+        self.assertEqual(decoded_call.get("call_kind"), "typed-token-interface-call")
+        self.assertEqual(decoded_call.get("native_value"), "0")
+        self.assertEqual(decoded_call.get("spender"), "spender")
+        self.assertEqual(decoded_call.get("amount"), "value")
+
+        direct_approval = next(
+            edge for edge in index["edges"]
+            if edge.get("kind") == "ASSET_FLOW" and edge.get("from") == direct["id"]
+            and edge.get("status") == "APPROVAL_ATTEMPT"
+        )
+        self.assertEqual(direct_approval.get("operation_kind"), "TOKEN_APPROVAL")
+        self.assertEqual(direct_approval.get("spender"), "spender")
+        self.assertEqual(direct_approval.get("amount"), "value")
+        self.assertEqual(direct_approval.get("direction"), "allowance")
+
+    def test_erc721_and_erc1155_approvals_and_transfers_keep_standard_specific_arguments(self):
+        temporary, root = self.fixture()
+        try:
+            self.write(
+                root,
+                "src/NFTAssets.sol",
+                """
+                pragma solidity ^0.8.20;
+                interface IERC721 {
+                    function approve(address spender, uint256 tokenId) external;
+                    function safeTransferFrom(address from, address to, uint256 tokenId) external;
+                }
+                interface IERC1155 {
+                    function setApprovalForAll(address operator, bool approved) external;
+                    function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes calldata data) external;
+                    function safeBatchTransferFrom(address from, address to, uint256[] calldata ids, uint256[] calldata amounts, bytes calldata data) external;
+                }
+                contract AssetVault {
+                    function approveNft(IERC721 nft, address spender, uint256 tokenId) external {
+                        nft.approve(spender, tokenId);
+                    }
+                    function transferNft(IERC721 nft, address from, address to, uint256 tokenId) external {
+                        nft.safeTransferFrom(from, to, tokenId);
+                    }
+                    function approveOperator(IERC1155 multi, address operator, bool approved) external {
+                        multi.setApprovalForAll(operator, approved);
+                    }
+                    function move1155(IERC1155 multi, address from, address to, uint256 id, uint256 amount) external {
+                        multi.safeTransferFrom(from, to, id, amount, "");
+                    }
+                    function batch1155(IERC1155 multi, address from, address to, uint256[] calldata ids, uint256[] calldata amounts) external {
+                        multi.safeBatchTransferFrom(from, to, ids, amounts, "");
+                    }
+                }
+                """,
+            )
+            index = build_source_index(root, use_cache=False)
+        finally:
+            temporary.cleanup()
+
+        def asset_edge(function_name):
+            function = find_symbols(index, function_name)[0]
+            return next(
+                edge for edge in index["edges"]
+                if edge.get("kind") == "ASSET_FLOW" and edge.get("from") == function["id"]
+            )
+
+        nft_approval = asset_edge("AssetVault.approveNft(IERC721,address,uint256)")
+        self.assertEqual(nft_approval.get("asset"), "erc721")
+        self.assertEqual(nft_approval.get("operation_kind"), "NFT_APPROVAL")
+        self.assertEqual(nft_approval.get("direction"), "nft-approval")
+        self.assertEqual(nft_approval.get("spender"), "spender")
+        self.assertEqual(nft_approval.get("token_id"), "tokenId")
+        self.assertEqual(nft_approval.get("amount"), "")
+
+        nft_transfer = asset_edge("AssetVault.transferNft(IERC721,address,address,uint256)")
+        self.assertEqual(nft_transfer.get("asset"), "erc721")
+        self.assertEqual(nft_transfer.get("operation_kind"), "ERC721_TRANSFER")
+        self.assertEqual(nft_transfer.get("sender"), "from")
+        self.assertEqual(nft_transfer.get("recipient"), "to")
+        self.assertEqual(nft_transfer.get("token_id"), "tokenId")
+        self.assertEqual(nft_transfer.get("amount"), "")
+
+        operator_approval = asset_edge("AssetVault.approveOperator(IERC1155,address,bool)")
+        self.assertEqual(operator_approval.get("asset"), "erc1155")
+        self.assertEqual(operator_approval.get("operation_kind"), "NFT_OPERATOR_APPROVAL")
+        self.assertEqual(operator_approval.get("direction"), "operator-approval")
+        self.assertEqual(operator_approval.get("spender"), "operator")
+        self.assertEqual(operator_approval.get("approved"), "approved")
+
+        multi_transfer = asset_edge("AssetVault.move1155(IERC1155,address,address,uint256,uint256)")
+        self.assertEqual(multi_transfer.get("asset"), "erc1155")
+        self.assertEqual(multi_transfer.get("operation_kind"), "ERC1155_TRANSFER")
+        self.assertEqual(multi_transfer.get("token_id"), "id")
+        self.assertEqual(multi_transfer.get("amount"), "amount")
+        self.assertEqual(multi_transfer.get("sender"), "from")
+        self.assertEqual(multi_transfer.get("recipient"), "to")
+
+        batch_transfer = asset_edge("AssetVault.batch1155(IERC1155,address,address,uint256[],uint256[])")
+        self.assertEqual(batch_transfer.get("asset"), "erc1155")
+        self.assertEqual(batch_transfer.get("operation_kind"), "ERC1155_BATCH_TRANSFER")
+        self.assertEqual(batch_transfer.get("token_ids"), "ids")
+        self.assertEqual(batch_transfer.get("amounts"), "amounts")
+
+    def test_typed_erc20_erc721_and_erc1155_mint_burn_are_not_normal_transfers(self):
+        temporary, root = self.fixture()
+        try:
+            self.write(
+                root,
+                "src/SupplyOperations.sol",
+                """
+                pragma solidity ^0.8.20;
+                interface IERC20 { function transfer(address to, uint256 amount) external returns (bool); }
+                interface IERC721 { function safeTransferFrom(address from, address to, uint256 tokenId) external; }
+                interface IERC1155 { function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes calldata data) external; }
+                interface IERC20Mintable is IERC20 {
+                    function mint(address to, uint256 amount) external;
+                    function burn(uint256 amount) external;
+                    function burnFrom(address from, uint256 amount) external;
+                }
+                interface IERC721Mintable is IERC721 {
+                    function safeMint(address to, uint256 tokenId) external;
+                    function burn(uint256 tokenId) external;
+                }
+                interface IERC1155Mintable is IERC1155 {
+                    function mint(address to, uint256 id, uint256 amount, bytes calldata data) external;
+                    function mintBatch(address to, uint256[] calldata ids, uint256[] calldata amounts, bytes calldata data) external;
+                    function burn(address from, uint256 id, uint256 amount) external;
+                    function burnBatch(address from, uint256[] calldata ids, uint256[] calldata amounts) external;
+                    function _burnBatch(address from, uint256[] calldata ids, uint256[] calldata amounts) external;
+                }
+                contract SupplyManager {
+                    function mint20(IERC20Mintable token, address to, uint256 amount) external { token.mint(to, amount); }
+                    function burn20(IERC20Mintable token, address from, uint256 amount) external { token.burnFrom(from, amount); }
+                    function mint721(IERC721Mintable token, address to, uint256 tokenId) external { token.safeMint(to, tokenId); }
+                    function burn721(IERC721Mintable token, uint256 tokenId) external { token.burn(tokenId); }
+                    function mint1155(IERC1155Mintable token, address to, uint256 id, uint256 amount) external { token.mint(to, id, amount, ""); }
+                    function mint1155Batch(IERC1155Mintable token, address to, uint256[] calldata ids, uint256[] calldata amounts) external { token.mintBatch(to, ids, amounts, ""); }
+                    function burn1155(IERC1155Mintable token, address from, uint256 id, uint256 amount) external { token.burn(from, id, amount); }
+                    function burn1155Batch(IERC1155Mintable token, address from, uint256[] calldata ids, uint256[] calldata amounts) external { token.burnBatch(from, ids, amounts); }
+                    function burn1155BatchInternalName(IERC1155Mintable token, address from, uint256[] calldata ids, uint256[] calldata amounts) external { token._burnBatch(from, ids, amounts); }
+                }
+                """,
+            )
+            index = build_source_index(root, use_cache=False)
+        finally:
+            temporary.cleanup()
+
+        def asset_edge(signature):
+            function = find_symbols(index, signature)[0]
+            return next(
+                edge for edge in index["edges"]
+                if edge.get("kind") == "ASSET_FLOW" and edge.get("from") == function["id"]
+            )
+
+        mint20 = asset_edge("SupplyManager.mint20(IERC20Mintable,address,uint256)")
+        self.assertEqual((mint20.get("operation_kind"), mint20.get("status"), mint20.get("recipient"), mint20.get("amount")),
+                         ("TOKEN_MINT", "MINT_ATTEMPT", "to", "amount"))
+        burn20 = asset_edge("SupplyManager.burn20(IERC20Mintable,address,uint256)")
+        self.assertEqual((burn20.get("operation_kind"), burn20.get("status"), burn20.get("sender"), burn20.get("amount")),
+                         ("TOKEN_BURN", "BURN_ATTEMPT", "from", "amount"))
+
+        mint721 = asset_edge("SupplyManager.mint721(IERC721Mintable,address,uint256)")
+        self.assertEqual((mint721.get("operation_kind"), mint721.get("token_id"), mint721.get("recipient")),
+                         ("ERC721_MINT", "tokenId", "to"))
+        burn721 = asset_edge("SupplyManager.burn721(IERC721Mintable,uint256)")
+        self.assertEqual((burn721.get("operation_kind"), burn721.get("token_id")),
+                         ("ERC721_BURN", "tokenId"))
+
+        mint1155 = asset_edge("SupplyManager.mint1155(IERC1155Mintable,address,uint256,uint256)")
+        self.assertEqual((mint1155.get("operation_kind"), mint1155.get("token_id"), mint1155.get("amount")),
+                         ("ERC1155_MINT", "id", "amount"))
+        batch_mint = asset_edge("SupplyManager.mint1155Batch(IERC1155Mintable,address,uint256[],uint256[])")
+        self.assertEqual((batch_mint.get("operation_kind"), batch_mint.get("token_ids"), batch_mint.get("amounts")),
+                         ("ERC1155_BATCH_MINT", "ids", "amounts"))
+        burn1155 = asset_edge("SupplyManager.burn1155(IERC1155Mintable,address,uint256,uint256)")
+        self.assertEqual((burn1155.get("operation_kind"), burn1155.get("sender"), burn1155.get("token_id")),
+                         ("ERC1155_BURN", "from", "id"))
+        batch_burn = asset_edge("SupplyManager.burn1155Batch(IERC1155Mintable,address,uint256[],uint256[])")
+        self.assertEqual((batch_burn.get("operation_kind"), batch_burn.get("token_ids"), batch_burn.get("amounts")),
+                         ("ERC1155_BATCH_BURN", "ids", "amounts"))
+        underscored_batch_burn = asset_edge("SupplyManager.burn1155BatchInternalName(IERC1155Mintable,address,uint256[],uint256[])")
+        self.assertEqual((underscored_batch_burn.get("operation_kind"), underscored_batch_burn.get("token_ids"), underscored_batch_burn.get("amounts")),
+                         ("ERC1155_BATCH_BURN", "ids", "amounts"))
+        self.assertTrue(all(edge.get("status") in {"MINT_ATTEMPT", "BURN_ATTEMPT"} for edge in
+                            (mint20, burn20, mint721, burn721, mint1155, batch_mint, burn1155, batch_burn)))
+
     def test_flow_distinguishes_payable_capability_from_transfer_attempts(self):
         temporary, root = self.fixture()
         try:

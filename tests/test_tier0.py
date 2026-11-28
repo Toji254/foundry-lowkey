@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import pathlib
 import subprocess
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -296,6 +298,46 @@ class Tier0CoverageTests(unittest.TestCase):
                 passed_report = json.loads((root / ".audit" / "godmode" / "target-coverage.json").read_text())
                 self.assertTrue(passed_report["gate_passed"])
 
+
+    def test_target_coverage_without_source_auto_selects_only_source_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            source = root / "src" / "Vault.sol"
+            source.parent.mkdir()
+            source.write_text("contract Vault { function withdraw() external {} }\n", encoding="utf-8")
+
+            def fake_run(argv, cwd, timeout=300, env=None):
+                (pathlib.Path(cwd) / "lcov.info").write_text(
+                    f"SF:{source}\nDA:1,1\nend_of_record\n", encoding="utf-8"
+                )
+                return subprocess.CompletedProcess(argv, 0, "", "")
+
+            output = io.StringIO()
+            with patch.object(godmode.shutil, "which", return_value="/usr/bin/forge"), \
+                 patch.object(godmode, "run", side_effect=fake_run), \
+                 redirect_stdout(output):
+                code = godmode.coverage(["--root", str(root)])
+            self.assertEqual(code, 0)
+            self.assertIn("Source auto-selected: src/Vault.sol", output.getvalue())
+            report = json.loads((root / ".audit" / "godmode" / "target-coverage.json").read_text())
+            self.assertEqual(report["source"], "src/Vault.sol")
+
+    def test_target_coverage_without_source_lists_choices_without_running_forge(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            for name in ("Vault.sol", "Token.sol"):
+                source = root / "src" / name
+                source.parent.mkdir(exist_ok=True)
+                source.write_text("contract " + name[:-4] + " {}\n", encoding="utf-8")
+            output = io.StringIO()
+            with patch.object(godmode.shutil, "which", return_value="/usr/bin/forge"), \
+                 patch.object(godmode, "run", side_effect=AssertionError("Forge must not run without a source choice")), \
+                 redirect_stdout(output):
+                code = godmode.coverage(["--root", str(root)])
+            self.assertEqual(code, 2)
+            self.assertIn("src/Token.sol", output.getvalue())
+            self.assertIn("src/Vault.sol", output.getvalue())
+            self.assertIn("lk target-coverage <source-file>", output.getvalue())
 
 class Tier0ProvenanceTests(unittest.TestCase):
     def test_signed_provenance_verifies_signature_and_artifact_hashes(self):

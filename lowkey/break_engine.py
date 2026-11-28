@@ -44,6 +44,12 @@ except ImportError:
     from setup_reasoner import rank_setup_candidates
 
 try:
+    from . import operation_safety
+except ImportError:
+    import operation_safety
+
+
+try:
     from break_playbook import (
         FINDING_PATTERNS,
         backend_for_project,
@@ -1053,23 +1059,139 @@ def _cast_binary(host) -> str:
 
 
 def _cast_exec(host, args: list[str], rpc: str):
+    """Run Cast reads normally; gate local state-changing Cast routes."""
+    root = _root(host)
+    mutation: dict[str, Any] | None = None
+    action = str(args[0]).casefold() if args else ""
+    rpc_method = str(args[1]).casefold() if action == "rpc" and len(args) > 1 else None
+    is_send = action == "send"
+    if is_send or action == "rpc":
+        if action == "rpc" and (
+            rpc_method not in {
+                "evm_snapshot", "anvil_snapshot", "evm_revert",
+                "evm_setnextblocktimestamp",
+            }
+            or not operation_safety.is_managed_local_rpc_mutation_method(rpc_method)
+        ):
+            raise RuntimeError(
+                f"Break engine Cast RPC method {rpc_method!r} is not an approved local simulation operation; no request was sent."
+            )
+        owned, identity, reason = operation_safety.require_managed_local_evm(root, rpc)
+        if not owned:
+            raise RuntimeError(
+                f"Break engine Cast {'send' if is_send else 'RPC mutation'} blocked: "
+                f"{reason or 'selected endpoint is not the active project-owned Lowkey Anvil session'}. "
+                "No transaction or RPC request was sent."
+            )
+        if is_send:
+            target = str(args[1]) if len(args) > 1 else None
+            actor = None
+            value = None
+            calldata = None
+            for index, token in enumerate(args[:-1]):
+                if token == "--from":
+                    actor = str(args[index + 1])
+                elif token == "--value":
+                    value = str(args[index + 1])
+                elif token == "--data":
+                    calldata = str(args[index + 1])
+            if not target or not re.fullmatch(r"0x[0-9a-fA-F]{40}", target):
+                raise RuntimeError("Break engine Cast send requires an explicit valid target address.")
+            if not actor or not re.fullmatch(r"0x[0-9a-fA-F]{40}", actor):
+                raise RuntimeError("Break engine Cast send requires an explicit unlocked Anvil actor address.")
+            if not calldata or not re.fullmatch(r"0x[0-9a-fA-F]*", calldata):
+                raise RuntimeError("Break engine Cast send requires explicit valid calldata.")
+            impact = {
+                "execution_boundary": "MANAGED_LOCAL_EVM",
+                "execution_mode": "LOCAL_STATE_CHANGE",
+                "impact_categories": ["BLOCKCHAIN_STATE_MUTATION"],
+                "risk_attributes": ["LOCAL_EXPERIMENT", "ROLLBACK_EXPECTED"],
+            }
+        else:
+            impact_model = operation_safety.rpc_method_impact(rpc_method)
+            impact = operation_safety.classify_operation(
+                "cleanup-destructive" if rpc_method == "evm_revert" else "local-chain-write",
+                rpc_url=rpc,
+                network=identity,
+                execution_boundary="MANAGED_LOCAL_EVM",
+                execution_mode=impact_model["execution_mode"],
+                impact_categories=impact_model["impact_categories"],
+                risk_attributes=impact_model["risk_attributes"],
+                irreversible=impact_model["execution_mode"] == "DESTRUCTIVE_ACTION",
+            )
+        mutation = {
+            "command": "break-engine local Cast send" if is_send else f"break-engine local Cast RPC {rpc_method}",
+            "execution_boundary": "MANAGED_LOCAL_EVM",
+            "execution_mode": impact["execution_mode"],
+            "impact_categories": impact["impact_categories"],
+            "risk_attributes": impact["risk_attributes"],
+            "network_identity": identity,
+        }
+        if is_send:
+            mutation.update({
+                "target": target.lower(),
+                "actor": actor.lower(),
+                "value": value,
+                "calldata_sha256": hashlib.sha256(bytes.fromhex(calldata[2:])).hexdigest(),
+            })
+        else:
+            mutation["rpc_method"] = rpc_method
+        audit_context = getattr(host, "audit_context", None)
+        if audit_context is None or not callable(getattr(audit_context, "emit", None)):
+            raise RuntimeError(
+                "Break engine mutation is blocked because no project audit journal is available. No request was sent."
+            )
+        audit_context.emit(
+            "operation-impact", root,
+            tool="operation-safety", status="attempted",
+            summary=mutation["command"],
+            data=mutation,
+        )
+
     cmd = [_cast_binary(host), *args, "--rpc-url", rpc]
     try:
-        return subprocess.run(
+        completed = subprocess.run(
             cmd,
-            cwd=str(_root(host)),
+            cwd=str(root),
             capture_output=True,
             text=True,
             timeout=30,
             start_new_session=(os.name == "posix"),
         )
     except subprocess.TimeoutExpired as exc:
-        return subprocess.CompletedProcess(
+        completed = subprocess.CompletedProcess(
             cmd,
             124,
             stdout=exc.stdout or "",
             stderr=(exc.stderr or "") + "\nLOWKEY_CAST_TIMEOUT true\n",
         )
+    except Exception as exc:
+        if mutation is not None:
+            try:
+                host.audit_context.emit(
+                    "operation-impact", root, tool="operation-safety", status="failed",
+                    summary=mutation["command"],
+                    data={"command": mutation["command"], "error": f"{type(exc).__name__}: {exc}"[:300]},
+                )
+            except Exception:
+                pass
+        raise
+    if mutation is not None:
+        try:
+            host.audit_context.emit(
+                "operation-impact", root,
+                tool="operation-safety",
+                status="completed" if completed.returncode == 0 else "failed",
+                summary=mutation["command"],
+                data={
+                    "command": mutation["command"],
+                    "return_code": int(completed.returncode),
+                    "result_received": completed.returncode == 0,
+                },
+            )
+        except Exception:
+            pass
+    return completed
 
 
 def _cast_int(text_value: str) -> int:
@@ -4599,6 +4721,30 @@ def run(config, args=None, host=None):
         rpc = _require_anvil(host, config)
     except Exception as exc:
         return host.fail(f"Error: {exc}")
+
+    # Anvil compatibility alone is not execution authority. Every adversarial
+    # snapshot, impersonation, balance setup and transaction below must belong
+    # to the exact active Lowkey project session.
+    identity_resolver = getattr(host, "_cast_rpc_network_identity", None)
+    try:
+        identity = identity_resolver(config, rpc) if callable(identity_resolver) else {}
+    except Exception as exc:
+        identity = {"managed_session_verified": False, "reason": f"identity resolution failed: {type(exc).__name__}"}
+    if not isinstance(identity, dict) or identity.get("managed_session_verified") is not True:
+        detail = str(identity.get("reason") or "selected endpoint is not a process-owned, identity-verified Lowkey Anvil session") if isinstance(identity, dict) else "managed network identity is unavailable"
+        return host.fail(
+            "lk break blocked before any RPC mutation: " + detail +
+            ". Use `lk lab network use <name>` to select this project's managed Anvil session."
+        )
+    impact_recorder = getattr(host, "_record_operation_impact", None)
+    if callable(impact_recorder):
+        impact_recorder(
+            "lk break campaign", "local-chain-write",
+            boundary="MANAGED_LOCAL_EVM", mode="LOCAL_STATE_CHANGE",
+            impacts=["BLOCKCHAIN_STATE_MUTATION", "ASSET_MOVEMENT", "PERMISSION_CHANGE"],
+            risks=["PRIVILEGED", "POTENTIALLY_IRREVERSIBLE", "UNKNOWN_IMPACT"],
+            rpc_url=rpc, network=identity, irreversible=True,
+        )
 
     rng = random.Random(opts.get("seed", 1337))
 

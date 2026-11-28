@@ -623,6 +623,16 @@ def run_deploy_cli(argv: Sequence[str], *, hardhat_tools: Any = None) -> int:
             return _fail_review(review_engine, review, root, "Hardhat HTTP headers changed after review", state="STALE")
 
         review_engine.persist_hardhat_script_review(review, root, state="BROADCAST_STARTED")
+        lk._record_operation_impact(
+            "lk hardhat deploy", "broadcast",
+            boundary="MANAGED_LOCAL_EVM",
+            mode="LOCAL_STATE_CHANGE",
+            impacts=["BLOCKCHAIN_STATE_MUTATION", "ASSET_MOVEMENT", "UNKNOWN_IMPACT"],
+            risks=["PRIVILEGED", "POTENTIALLY_IRREVERSIBLE", "UNKNOWN_IMPACT"],
+            rpc_url=current_rpc,
+            network=current_identity,
+            irreversible=True,
+        )
         command = [str(binary), "run", script.relative_to(root).as_posix(), "--network", network_name]
         execution_env = dict(node_env)
         execution_env["LOWKEY_HARDHAT_NETWORK"] = network_name

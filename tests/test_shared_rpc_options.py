@@ -73,6 +73,17 @@ class ExplicitRpcContextTests(unittest.TestCase):
                  patch.object(lk, "cast_output", side_effect=fake_cast), \
                  patch.object(lk.walkthrough, "_receipt", side_effect=fake_receipt), \
                  patch.object(lk, "rpc_json", side_effect=fake_rpc_json), \
+                 patch.object(lk, "_cast_rpc_network_identity", return_value={
+                     "identity_verified": True,
+                     "managed_session_verified": True,
+                     "execution_boundary": "MANAGED_LOCAL_EVM",
+                     "identity_fingerprint": "f" * 64,
+                     "endpoint_fingerprint": "e" * 64,
+                     "chain_id": 31337,
+                     "genesis_hash": "0x" + "aa" * 32,
+                     "managed_session_id": "local-test-session",
+                     "rpc_host": "127.0.0.1",
+                 }), \
                  patch.object(lk.audit_context, "set_latest"), \
                  patch.object(lk.walkthrough, "_write_transaction_evidence"), \
                  patch.object(lk.audit_context, "emit"):

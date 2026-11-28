@@ -29,10 +29,16 @@ except ImportError:  # pragma: no cover - package-style import
         source_ast = None
 
 
-CACHE_VERSION = 24
+CACHE_VERSION = 26
 MAX_CACHE_BYTES = 32 * 1024 * 1024
 MAX_RELATIONSHIPS = 250_000
 MAX_TRAVERSAL_DEPTH = 10
+MAX_DEPENDENCY_PATHS = 50_000
+_DEPENDENCY_ROOTS = ("lib", "node_modules", "dependencies", "vendor", "packages", "external")
+_DEPENDENCY_PRUNE = {
+    ".git", ".svn", ".hg", ".cache", "cache", "artifacts", "out", "build",
+    "dist", "target", "coverage", "broadcast", "node_modules/.cache",
+}
 
 _BUILTIN_CALLS = {
     "if", "while", "for", "do", "return", "emit", "require", "assert",
@@ -497,6 +503,58 @@ def _edge(
     return value
 
 
+def _dependency_path_inventory(root: Path) -> dict[str, Any]:
+    """Fingerprint dependency source path additions/removals without parsing them.
+
+    Dependency contents already enter ``source_manifest`` and are verified on a
+    cache hit. This smaller manifest closes the addition/ambiguity gap: a newly
+    added imported Solidity file can change import resolution even when none of
+    the previously indexed dependency files changed.
+    """
+    paths: list[str] = []
+    truncated = False
+    for root_name in _DEPENDENCY_ROOTS:
+        dependency_root = root / root_name
+        if not dependency_root.is_dir() or dependency_root.is_symlink():
+            continue
+        for current, directories, files in os.walk(dependency_root, followlinks=False):
+            current_path = Path(current)
+            kept = []
+            for name in sorted(directories):
+                candidate = current_path / name
+                try:
+                    relative = candidate.relative_to(root).as_posix()
+                except ValueError:
+                    continue
+                if name.casefold() in _DEPENDENCY_PRUNE or candidate.is_symlink():
+                    continue
+                kept.append(name)
+            directories[:] = kept
+            for name in files:
+                if not name.lower().endswith(".sol"):
+                    continue
+                candidate = current_path / name
+                try:
+                    relative = candidate.relative_to(root).as_posix()
+                except ValueError:
+                    continue
+                paths.append(relative)
+                if len(paths) > MAX_DEPENDENCY_PATHS:
+                    truncated = True
+                    break
+            if truncated:
+                break
+        if truncated:
+            break
+    paths.sort()
+    return {
+        "roots": list(_DEPENDENCY_ROOTS),
+        "solidity_paths": paths[:MAX_DEPENDENCY_PATHS],
+        "complete": not truncated,
+        "limit": MAX_DEPENDENCY_PATHS,
+    }
+
+
 def _cache_path(fingerprint: str) -> Path:
     return Path.home() / ".cache" / "lowkey" / "source-index" / f"{fingerprint}.json"
 
@@ -791,6 +849,7 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
             "skipped": [{"reason": f"manifest failed: {error}"}],
         }
 
+    dependency_path_inventory = _dependency_path_inventory(root_path)
     resolution_inputs: dict[str, str] = {}
     for config_name in ("remappings.txt", "soldeer.lock", ".gitmodules"):
         try:
@@ -805,6 +864,7 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
         "foundry_profile": os.environ.get("FOUNDRY_PROFILE", "default"),
         "resolution_inputs": resolution_inputs,
         "root_manifest": root_manifest,
+        "dependency_path_inventory": dependency_path_inventory,
         "solc_build_info_manifest": ast_build_manifest,
     }
     fingerprint = hashlib.sha256(
@@ -812,7 +872,7 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
     ).hexdigest()
     cached_path = _cache_path(fingerprint)
 
-    if use_cache and inventory.get("complete") and not failures:
+    if use_cache and inventory.get("complete") and not failures and dependency_path_inventory.get("complete") is True:
         cached = _load_cache(cached_path, fingerprint)
         if cached is not None and cached.get("root_manifest") == root_manifest:
             cached_import_edges = [
@@ -2289,6 +2349,66 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
             else:
                 edges.append(_edge("REVERTS", func["id"], f"error-name:{scope}.{error_name}", path, source, body_absolute + reverted.start(), resolution="UNRESOLVED"))
 
+        # Preserve concrete Solidity guard/branch expressions as source-backed
+        # candidates for the protocol intelligence layer. This is deliberately
+        # not path feasibility: no symbolic execution or branch solving occurs.
+        branch_patterns = (
+            ("REQUIRE_GUARD", re.compile(r"\brequire\s*\(")),
+            ("ASSERT_GUARD", re.compile(r"\bassert\s*\(")),
+            ("IF_CONDITION", re.compile(r"\bif\s*\(")),
+            ("LOOP_CONDITION", re.compile(r"\bwhile\s*\(")),
+            ("FOR_CONDITION", re.compile(r"\bfor\s*\(")),
+        )
+        seen_branch_sites: set[tuple[str, int]] = set()
+        for branch_kind, pattern in branch_patterns:
+            for branch in pattern.finditer(body):
+                opening = body.find("(", branch.start(), branch.end())
+                closing = _matching(body, opening, "(", ")") if opening >= 0 else None
+                if closing is None:
+                    failures.append({
+                        "path": path,
+                        "phase": "branch-condition-parse",
+                        "error": f"Could not balance {branch_kind} expression in {func['qualified_name']} at line {_line(source, body_absolute + branch.start())}.",
+                    })
+                    continue
+                raw_expression = body[opening + 1:closing].strip()
+                if branch_kind == "REQUIRE_GUARD":
+                    raw_expression = _split_top_level(raw_expression)[0].strip() if raw_expression else ""
+                elif branch_kind == "FOR_CONDITION":
+                    parts = raw_expression.split(";")
+                    raw_expression = parts[1].strip() if len(parts) >= 3 else ""
+                if not raw_expression:
+                    continue
+                absolute_offset = body_absolute + branch.start()
+                site = (branch_kind, absolute_offset)
+                if site in seen_branch_sites:
+                    continue
+                seen_branch_sites.add(site)
+                condition_id = (
+                    f"branch-condition:{func['id']}:{_line(source, absolute_offset)}:{absolute_offset}"
+                )
+                edges.append(_edge(
+                    "BRANCH_CONDITION",
+                    func["id"],
+                    condition_id,
+                    path,
+                    source,
+                    absolute_offset,
+                    resolution="DIRECT",
+                    evidence="LEXICAL_SOURCE",
+                    condition_kind=branch_kind,
+                    expression=raw_expression[:1200],
+                    expression_sha256=hashlib.sha256(raw_expression.encode("utf-8")).hexdigest(),
+                    status="POSSIBLE_BRANCH",
+                    branch_outcomes=(
+                        ["CONTINUES", "REVERTS"] if branch_kind == "REQUIRE_GUARD" else
+                        ["ASSERTS", "REVERTS"] if branch_kind == "ASSERT_GUARD" else
+                        ["TRUE_BRANCH", "FALSE_BRANCH"]
+                    ),
+                    feasibility="NOT_ESTABLISHED",
+                    detail="Lexically extracted Solidity condition. Both possible outcomes are represented; feasibility, short-circuit state and path constraints are not solved.",
+                ))
+
     # Asset-flow observations distinguish capability, source-level attempts,
     # and unresolved low-level behavior. No static result is runtime proof.
     erc20_type_names = {"IERC20", "IERC20Metadata", "ERC20"}
@@ -2304,6 +2424,26 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
             return False
         ancestors = set(candidates[0].get("ancestors") or candidates[0].get("bases") or [])
         return bool(ancestors & erc20_type_names)
+
+    token_standard_by_type = {
+        "IERC20": "ERC20", "IERC20Metadata": "ERC20", "ERC20": "ERC20",
+        "IERC721": "ERC721", "IERC721Metadata": "ERC721", "ERC721": "ERC721",
+        "ERC721Enumerable": "ERC721",
+        "IERC1155": "ERC1155", "IERC1155MetadataURI": "ERC1155", "ERC1155": "ERC1155",
+    }
+
+    def token_standard_for_type(type_name: str) -> str | None:
+        simple = re.sub(r"\b(memory|calldata|storage|payable|external|internal)\b", " ", type_name)
+        simple = re.sub(r"(?:\[\s*\])+$", "", simple)
+        simple = re.sub(r"\s+", " ", simple).strip()
+        if simple in token_standard_by_type:
+            return token_standard_by_type[simple]
+        candidates = contract_by_name.get(simple, [])
+        if len(candidates) != 1:
+            return None
+        ancestors = set(candidates[0].get("ancestors") or candidates[0].get("bases") or [])
+        standards = {token_standard_by_type[name] for name in ancestors if name in token_standard_by_type}
+        return next(iter(standards)) if len(standards) == 1 else None
 
     for func in functions:
         if func["kind"] not in {"function", "modifier"}:
@@ -2343,21 +2483,25 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
 
         # Include direct state and inherited state token handles, plus typed
         # IERC20 parameters (for SafeERC20 and helper-library implementations).
-        token_names = {
-            item["name"] for item in state_variables
+        token_handles: dict[str, str] = {
+            item["name"]: standard
+            for item in state_variables
             if item["contract"] in {func["contract"], *func.get("bases", [])}
-            and is_erc20_type(item.get("type", ""))
+            and (standard := token_standard_for_type(item.get("type", "")))
         }
-        token_names.update(
-            name for name, type_name in (func.get("parameter_declared_types") or {}).items()
-            if is_erc20_type(type_name)
-        )
+        token_handles.update({
+            name: standard
+            for name, type_name in (func.get("parameter_declared_types") or {}).items()
+            if (standard := token_standard_for_type(type_name))
+        })
         for local_token in re.finditer(
             r"\b(?P<type>[A-Za-z_]\w*(?:\s*\[\s*\])?)\s+(?:memory\s+|calldata\s+)?(?P<name>[A-Za-z_]\w*)\s*=",
             body,
         ):
-            if is_erc20_type(local_token.group("type")):
-                token_names.add(local_token.group("name"))
+            standard = token_standard_for_type(local_token.group("type"))
+            if standard:
+                token_handles[local_token.group("name")] = standard
+        token_names = set(token_handles)
 
         eth_call = re.compile(
             r"(?P<recipient>payable\s*\(\s*address\s*\(\s*this\s*\)\s*\)"
@@ -2500,41 +2644,197 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
                 detail="SELFDESTRUCT can transfer the account balance; code-deletion semantics depend on the active EVM fork and account history.",
             ))
 
+        token_approval_call = re.compile(
+            r"\b(?P<token>[A-Za-z_]\w*)\s*\.\s*"
+            r"(?P<method>approve|increaseAllowance|decreaseAllowance|permit|setApprovalForAll)\s*"
+            r"\((?P<args>[^;{}]*)\)"
+        )
+        for match in token_approval_call.finditer(body):
+            token_name = match.group("token")
+            standard = token_handles.get(token_name)
+            if in_asset_assembly(match.start()) or not standard:
+                continue
+            method = match.group("method")
+            args = _split_top_level(match.group("args"))
+            spender = args[0].strip() if args else "UNRESOLVED"
+            owner = "address(this)"
+            amount = ""
+            token_id = ""
+            approved = ""
+            operation_kind = "TOKEN_APPROVAL"
+            direction = "allowance"
+            if standard == "ERC20" and method in {"approve", "increaseAllowance", "decreaseAllowance"}:
+                amount = args[1].strip() if len(args) > 1 else "UNRESOLVED"
+            elif standard == "ERC20" and method == "permit":
+                owner = args[0].strip() if args else "UNRESOLVED"
+                spender = args[1].strip() if len(args) > 1 else "UNRESOLVED"
+                amount = args[2].strip() if len(args) > 2 else "UNRESOLVED"
+            elif standard == "ERC721" and method == "approve":
+                token_id = args[1].strip() if len(args) > 1 else "UNRESOLVED"
+                operation_kind = "NFT_APPROVAL"
+                direction = "nft-approval"
+            elif standard in {"ERC721", "ERC1155"} and method == "setApprovalForAll":
+                approved = args[1].strip().lower() if len(args) > 1 else "UNRESOLVED"
+                operation_kind = "NFT_OPERATOR_APPROVAL"
+                direction = "operator-approval"
+            else:
+                continue
+            edges.append(_edge(
+                "ASSET_FLOW", func["id"], f"asset:{standard.lower()}:{token_name}",
+                path, source, offset + match.start(),
+                asset=standard.lower(), direction=direction, status="APPROVAL_ATTEMPT",
+                operation_kind=operation_kind, token=token_name, token_standard=standard,
+                method=method, sender=owner, spender=spender, amount=amount,
+                token_id=token_id, approved=approved,
+                detail=(
+                    "Source-level token allowance operation. It changes spending permission, not token balances; success and the resulting allowance are not established statically."
+                    if operation_kind == "TOKEN_APPROVAL" else
+                    "Source-level NFT approval operation. It grants permission for a spender or operator to manage a token or collection; success and resulting approval state are not runtime verified."
+                ),
+            ))
+
         token_call = re.compile(
             r"\b(?P<token>[A-Za-z_]\w*)\s*\.\s*"
-            r"(?P<method>safeTransferFrom|transferFrom|safeTransfer|transfer)\s*"
+            r"(?P<method>safeBatchTransferFrom|safeTransferFrom|transferFrom|safeTransfer|transfer)\s*"
             r"\((?P<args>[^;{}]*)\)"
         )
         for match in token_call.finditer(body):
             if in_asset_assembly(match.start()):
                 continue
-            if match.group("token") not in token_names:
+            token_name = match.group("token")
+            standard = token_handles.get(token_name)
+            if not standard:
                 continue
             method = match.group("method")
             args = _split_top_level(match.group("args"))
-            direction = "out" if method in {"transfer", "safeTransfer"} else "unresolved"
-            sender = "address(this)" if direction == "out" else "UNRESOLVED"
-            recipient = args[0].strip() if args else "UNRESOLVED"
-            if method in {"transferFrom", "safeTransferFrom"} and len(args) >= 2:
-                sender, recipient = args[0].strip(), args[1].strip()
-                sender_compact = re.sub(r"\s+", "", sender)
-                recipient_compact = re.sub(r"\s+", "", recipient)
-                from_contract = sender_compact in {"address(this)", "payable(address(this))"}
-                to_contract = recipient_compact in {"address(this)", "payable(address(this))"}
-                if from_contract and to_contract:
-                    direction = "both"
-                elif from_contract:
-                    direction = "out"
-                elif to_contract:
-                    direction = "in"
+            if len(args) < 2:
+                continue
+            sender = "address(this)" if method in {"transfer", "safeTransfer"} else args[0].strip()
+            recipient = args[0].strip() if method in {"transfer", "safeTransfer"} else args[1].strip()
+            sender_compact = re.sub(r"\s+", "", sender)
+            recipient_compact = re.sub(r"\s+", "", recipient)
+            from_contract = sender_compact in {"address(this)", "payable(address(this))"}
+            to_contract = recipient_compact in {"address(this)", "payable(address(this))"}
+            direction = (
+                "both" if from_contract and to_contract else
+                "out" if from_contract else
+                "in" if to_contract else
+                "unresolved"
+            )
+            amount = ""
+            token_id = ""
+            token_ids = ""
+            amounts = ""
+            if standard == "ERC20":
+                if method not in {"transfer", "safeTransfer", "transferFrom", "safeTransferFrom"}:
+                    continue
+                amount = args[-1].strip()
+                operation_kind = "TOKEN_TRANSFER"
+            elif standard == "ERC721":
+                if method not in {"transferFrom", "safeTransferFrom"} or len(args) < 3:
+                    continue
+                token_id = args[2].strip()
+                operation_kind = "ERC721_TRANSFER"
+            elif standard == "ERC1155":
+                if method == "safeTransferFrom" and len(args) >= 4:
+                    token_id = args[2].strip()
+                    amount = args[3].strip()
+                    operation_kind = "ERC1155_TRANSFER"
+                elif method == "safeBatchTransferFrom" and len(args) >= 4:
+                    token_ids = args[2].strip()
+                    amounts = args[3].strip()
+                    operation_kind = "ERC1155_BATCH_TRANSFER"
+                else:
+                    continue
+            else:
+                continue
             edges.append(_edge(
-                "ASSET_FLOW", func["id"], f"asset:erc20:{match.group('token')}",
+                "ASSET_FLOW", func["id"], f"asset:{standard.lower()}:{token_name}",
                 path, source, offset + match.start(),
-                asset="erc20", direction=direction,
-                status="TRANSFER_ATTEMPT" if direction != "unresolved" else "UNRESOLVED",
-                token=match.group("token"), method=method, sender=sender,
-                recipient=recipient, amount=args[-1].strip() if args else "UNRESOLVED",
-                detail="ERC20-typed handle invokes a token transfer method; direction is source-expression based and success is not proven.",
+                asset=standard.lower(), direction=direction,
+                status="TRANSFER_ATTEMPT",
+                operation_kind=operation_kind, token=token_name, token_standard=standard,
+                method=method, sender=sender, recipient=recipient, amount=amount,
+                token_id=token_id, token_ids=token_ids, amounts=amounts,
+                detail=(
+                    "Source-level ERC20 transfer attempt; direction is inferred from source expressions and success/balance changes are not proven."
+                    if standard == "ERC20" else
+                    "Source-level ERC721 transfer attempt; token ID and endpoints are preserved, but transfer success and ownership changes are not proven."
+                    if standard == "ERC721" else
+                    "Source-level ERC1155 transfer attempt; token IDs, quantities and endpoints are preserved, but success and balance changes are not proven."
+                ),
+            ))
+
+        token_supply_call = re.compile(
+            r"\b(?P<token>[A-Za-z_]\w*)\s*\.\s*"
+            r"(?P<method>_safeMint|safeMint|_mintBatch|mintBatch|_mint|mint|_burnBatch|burnBatch|_burn|burnFrom|burn)\s*"
+            r"\((?P<args>[^;{}]*)\)"
+        )
+        for match in token_supply_call.finditer(body):
+            if in_asset_assembly(match.start()):
+                continue
+            token_name = match.group("token")
+            standard = token_handles.get(token_name)
+            if not standard:
+                continue
+            method = match.group("method")
+            args = _split_top_level(match.group("args"))
+            recipient = ""
+            sender = ""
+            amount = ""
+            token_id = ""
+            token_ids = ""
+            amounts = ""
+            if standard == "ERC20":
+                if method in {"mint", "_mint"} and len(args) >= 2:
+                    recipient, amount = args[0].strip(), args[1].strip()
+                    operation_kind, status, direction = "TOKEN_MINT", "MINT_ATTEMPT", "mint"
+                elif method in {"burn", "_burn"} and len(args) >= 1:
+                    sender, amount = "address(this)", args[0].strip()
+                    operation_kind, status, direction = "TOKEN_BURN", "BURN_ATTEMPT", "burn"
+                elif method == "burnFrom" and len(args) >= 2:
+                    sender, amount = args[0].strip(), args[1].strip()
+                    operation_kind, status, direction = "TOKEN_BURN", "BURN_ATTEMPT", "burn"
+                else:
+                    continue
+            elif standard == "ERC721":
+                if method in {"mint", "_mint", "safeMint", "_safeMint"} and len(args) >= 2:
+                    recipient, token_id = args[0].strip(), args[1].strip()
+                    operation_kind, status, direction = "ERC721_MINT", "MINT_ATTEMPT", "mint"
+                elif method in {"burn", "_burn"} and len(args) >= 1:
+                    sender, token_id = "address(this)", args[0].strip()
+                    operation_kind, status, direction = "ERC721_BURN", "BURN_ATTEMPT", "burn"
+                else:
+                    continue
+            elif standard == "ERC1155":
+                if method in {"mint", "_mint"} and len(args) >= 3:
+                    recipient, token_id, amount = args[0].strip(), args[1].strip(), args[2].strip()
+                    operation_kind, status, direction = "ERC1155_MINT", "MINT_ATTEMPT", "mint"
+                elif method in {"mintBatch", "_mintBatch"} and len(args) >= 3:
+                    recipient, token_ids, amounts = args[0].strip(), args[1].strip(), args[2].strip()
+                    operation_kind, status, direction = "ERC1155_BATCH_MINT", "MINT_ATTEMPT", "mint"
+                elif method in {"burn", "_burn"} and len(args) >= 3:
+                    sender, token_id, amount = args[0].strip(), args[1].strip(), args[2].strip()
+                    operation_kind, status, direction = "ERC1155_BURN", "BURN_ATTEMPT", "burn"
+                elif method in {"burnBatch", "_burnBatch"} and len(args) >= 3:
+                    sender, token_ids, amounts = args[0].strip(), args[1].strip(), args[2].strip()
+                    operation_kind, status, direction = "ERC1155_BATCH_BURN", "BURN_ATTEMPT", "burn"
+                else:
+                    continue
+            else:
+                continue
+            edges.append(_edge(
+                "ASSET_FLOW", func["id"], f"asset:{standard.lower()}:{token_name}",
+                path, source, offset + match.start(),
+                asset=standard.lower(), direction=direction, status=status,
+                operation_kind=operation_kind, token=token_name, token_standard=standard,
+                method=method, sender=sender, recipient=recipient, amount=amount,
+                token_id=token_id, token_ids=token_ids, amounts=amounts,
+                detail=(
+                    "Source-level mint attempt. It does not prove that the operation succeeded or that supply/balances changed."
+                    if status == "MINT_ATTEMPT" else
+                    "Source-level burn attempt. It does not prove that the operation succeeded or that supply/balances changed."
+                ),
             ))
 
         # Raw EVM calls and CREATE opcodes need operand-level decoding. Keep
@@ -2555,6 +2855,12 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
                 assembly_body,
             ):
                 opcode = operation.group(1).lower()
+                operation_open = assembly_body.find("(", operation.start())
+                operation_close = _matching(assembly_body, operation_open, "(", ")")
+                operation_args = (
+                    _split_top_level(assembly_body[operation_open + 1:operation_close])
+                    if operation_close is not None else []
+                )
                 absolute_offset = offset + assembly_open + 1 + operation.start()
                 if opcode in {"sload", "sstore", "tload", "tstore"}:
                     transient = opcode in {"tload", "tstore"}
@@ -2572,19 +2878,187 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
                         mutation_kind="UNRESOLVED_SLOT_WRITE" if write else "UNRESOLVED_SLOT_READ",
                         detail="Assembly storage access is visible, but the slot expression is not mapped to a Solidity declaration; no mapping or variable ownership is guessed.",
                     ))
-                else:
+                    continue
+
+                decoded_token_call = None
+                native_value = None
+                call_target = operation_args[1].strip() if opcode in {"call", "callcode"} and len(operation_args) >= 7 else ""
+                if opcode == "call" and len(operation_args) >= 7:
+                    native_value = operation_args[2].strip()
+                    call_data_offset = operation_args[3].strip()
+                    call_data_size = operation_args[4].strip()
+                    # Decode common Solidity ABI-in-memory token calls. The
+                    # selector comes from a typed Solidity declaration and the
+                    # argument words come from mstore offsets. This is a narrow
+                    # static decoder, not a general Yul interpreter.
+                    selector_decl = re.search(
+                        r"\bbytes4\s+(?P<variable>[A-Za-z_]\w*)\s*=\s*(?P<interface>[A-Za-z_]\w*)\.(?P<method>[A-Za-z_]\w*)\.selector\s*;",
+                        body[:assembly_open],
+                    )
+                    memory_words: dict[int, str] = {}
+                    for store in re.finditer(r"\bmstore\s*\(", assembly_body):
+                        store_open = assembly_body.find("(", store.start())
+                        store_close = _matching(assembly_body, store_open, "(", ")")
+                        if store_close is None:
+                            continue
+                        store_args = _split_top_level(assembly_body[store_open + 1:store_close])
+                        if len(store_args) != 2:
+                            continue
+                        try:
+                            word_offset = int(store_args[0].strip(), 0)
+                        except ValueError:
+                            continue
+                        memory_words[word_offset] = store_args[1].strip()
+                    selector_variable = selector_decl.group("variable") if selector_decl else ""
+                    selector_stored = memory_words.get(0, "")
+                    selector_matches = bool(selector_decl and selector_stored == selector_variable)
+                    interface_name = selector_decl.group("interface") if selector_matches else ""
+                    method_name = selector_decl.group("method") if selector_matches else ""
+                    target_type = (func.get("parameter_declared_types") or {}).get(call_target, "")
+                    token_standard = token_handles.get(call_target) or token_standard_for_type(target_type)
+                    is_token_handle = bool(token_standard)
+                    signature_by_method = {
+                        "approve": "approve(address,uint256)",
+                        "transfer": "transfer(address,uint256)",
+                        "transferFrom": "transferFrom(address,address,uint256)",
+                    }
+                    signature = signature_by_method.get(method_name, "")
+                    expected_data_sizes = {
+                        "approve": {"0x44", "68"},
+                        "transfer": {"0x44", "68"},
+                        "transferFrom": {"0x64", "100"},
+                    }.get(method_name, set())
+                    def memory_argument(word_offset: int) -> str:
+                        expression = memory_words.get(word_offset, "").strip()
+                        masked = re.match(r"and\s*\(\s*([A-Za-z_]\w*)", expression)
+                        return masked.group(1) if masked else expression
+                    if (
+                        selector_matches and is_token_handle and signature
+                        and call_data_offset in {"0", "0x00"}
+                        and call_data_size in expected_data_sizes
+                        and native_value.strip().lower() in {"0", "0x0", "0x00"}
+                    ):
+                        interface_method = next((
+                            item for item in nodes
+                            if item.get("kind") == "function"
+                            and item.get("contract") == interface_name
+                            and item.get("name") == method_name
+                            and item.get("signature") == signature
+                        ), None)
+                        method_target_id = interface_method["id"] if interface_method else f"assembly-call:{interface_name}.{signature}"
+                        decoded_token_call = {
+                            "interface": interface_name,
+                            "method": method_name,
+                            "signature": signature,
+                            "target_expression": call_target,
+                            "token_standard": token_standard or "ERC20",
+                            "spender": memory_argument(4) if method_name == "approve" else "",
+                            "recipient": memory_argument(4) if method_name == "transfer" else (memory_argument(36) if method_name == "transferFrom" else ""),
+                            "sender": memory_argument(4) if method_name == "transferFrom" else ("address(this)" if method_name == "transfer" else ""),
+                            "amount": memory_argument(36) if method_name in {"approve", "transfer"} and token_standard != "ERC721" else (memory_argument(68) if method_name == "transferFrom" and token_standard != "ERC721" else ""),
+                            "token_id": memory_argument(36) if method_name == "approve" and token_standard == "ERC721" else (memory_argument(68) if method_name == "transferFrom" and token_standard == "ERC721" else ""),
+                            "target_id": method_target_id,
+                            "target_resolution": "INFERRED" if interface_method else "UNRESOLVED",
+                            "memory_words": memory_words,
+                            "native_value": native_value,
+                            "call_arguments": operation_args,
+                        }
+
+                if decoded_token_call:
+                    method_name = decoded_token_call["method"]
+                    signature = decoded_token_call["signature"]
+                    interface_name = decoded_token_call["interface"]
+                    edges.append(_edge(
+                        "EXTERNAL_CALL", func["id"], decoded_token_call["target_id"],
+                        path, source, absolute_offset,
+                        resolution=decoded_token_call["target_resolution"],
+                        evidence="YUL_CALL_DECODE",
+                        method=method_name, receiver=decoded_token_call["target_expression"],
+                        call_kind="typed-token-interface-call", operation="call",
+                        selector=f"{interface_name}.{method_name}.selector",
+                        signature=signature, native_value=native_value,
+                        target_expression=decoded_token_call["target_expression"],
+                        assembly_arguments=operation_args,
+                        spender=decoded_token_call["spender"],
+                        recipient=decoded_token_call["recipient"],
+                        sender=decoded_token_call["sender"],
+                        amount=decoded_token_call["amount"],token_id=decoded_token_call.get("token_id"),
+                        token_standard=decoded_token_call.get("token_standard"),
+                        implementation_resolution="UNRESOLVED",
+                        detail=f"Decoded assembly CALL to {decoded_token_call['target_expression']} using {interface_name}.{method_name}.selector. The interface operation is identified, but the deployed token implementation and call success are not verified.",
+                    ))
+                    if method_name == "approve":
+                        nft_approval = decoded_token_call.get("token_standard") == "ERC721"
+                        edges.append(_edge(
+                            "ASSET_FLOW", func["id"], f"asset:{'erc721' if nft_approval else 'erc20'}:{decoded_token_call['target_expression']}",
+                            path, source, absolute_offset,
+                            resolution="INFERRED", evidence="YUL_CALL_DECODE",
+                            asset="erc721" if nft_approval else "erc20",
+                            direction="nft-approval" if nft_approval else "allowance",
+                            status="APPROVAL_ATTEMPT",
+                            operation_kind="NFT_APPROVAL" if nft_approval else "TOKEN_APPROVAL",
+                            token=decoded_token_call["target_expression"],
+                            token_standard=decoded_token_call.get("token_standard"),
+                            method="approve", spender=decoded_token_call["spender"],
+                            sender="address(this)", amount=decoded_token_call["amount"],
+                            token_id=decoded_token_call.get("token_id"),
+                            native_value="0", selector=f"{interface_name}.approve.selector",
+                            detail=(
+                                "The function attempts to approve a spender for one NFT token ID. It does not transfer the NFT; approval success is not established statically."
+                                if nft_approval else
+                                "The function attempts to set the token allowance for a spender. The call uses zero native ETH value; approval success and the resulting allowance are not established statically."
+                            ),
+                        ))
+                    elif method_name in {"transfer", "transferFrom"}:
+                        sender = decoded_token_call["sender"] or "UNRESOLVED"
+                        recipient = decoded_token_call["recipient"] or "UNRESOLVED"
+                        nft_transfer = decoded_token_call.get("token_standard") == "ERC721" and method_name == "transferFrom"
+                        sender_compact = re.sub(r"\s+", "", sender)
+                        recipient_compact = re.sub(r"\s+", "", recipient)
+                        from_contract = sender_compact in {"address(this)", "payable(address(this))"}
+                        to_contract = recipient_compact in {"address(this)", "payable(address(this))"}
+                        direction = "out" if from_contract and not to_contract else "in" if to_contract and not from_contract else "both" if from_contract and to_contract else "unresolved"
+                        edges.append(_edge(
+                            "ASSET_FLOW", func["id"], f"asset:{'erc721' if nft_transfer else 'erc20'}:{decoded_token_call['target_expression']}",
+                            path, source, absolute_offset,
+                            resolution="INFERRED", evidence="YUL_CALL_DECODE",
+                            asset="erc721" if nft_transfer else "erc20",
+                            direction=direction, status="TRANSFER_ATTEMPT",
+                            operation_kind="ERC721_TRANSFER" if nft_transfer else "TOKEN_TRANSFER",
+                            token=decoded_token_call["target_expression"],
+                            token_standard=decoded_token_call.get("token_standard"),
+                            method=method_name, sender=sender, recipient=recipient,
+                            amount=decoded_token_call["amount"], token_id=decoded_token_call.get("token_id"),
+                            native_value="0", selector=f"{interface_name}.{method_name}.selector",
+                            detail="Decoded token transfer call from ABI selector and memory words. Transfer success and the resulting balances are not established statically.",
+                        ))
+                    continue
+
+                if opcode in {"call", "callcode", "delegatecall", "staticcall", "create", "create2", "selfdestruct"}:
                     edges.append(_edge(
                         "EXTERNAL_CALL", func["id"], f"assembly-opcode:{opcode}",
                         path, source, absolute_offset, resolution="UNRESOLVED",
                         operation=opcode,
+                        native_value=native_value if native_value is not None else "",
+                        target_expression=call_target,
+                        assembly_arguments=operation_args,
                         detail="Assembly EVM operation requires operand and runtime-context decoding.",
                     ))
-                    if opcode in {"call", "callcode", "delegatecall", "create", "create2", "selfdestruct"}:
+                    # A CALL with a literal zero value cannot be an ETH transfer.
+                    # Keep the unresolved external call, but do not manufacture
+                    # an asset-movement relationship from the opcode alone.
+                    value_is_zero = native_value is not None and native_value.strip().lower() in {"0", "0x0", "0x00"}
+                    may_move_value = opcode in {"create", "create2", "selfdestruct"} or (
+                        opcode in {"call", "callcode"} and not value_is_zero
+                    )
+                    if may_move_value:
                         edges.append(_edge(
                             "ASSET_FLOW", func["id"], f"asset:unknown:{opcode}",
                             path, source, absolute_offset, asset="unknown",
                             direction="unresolved", status="ASSEMBLY_UNRESOLVED",
                             operation=opcode,
+                            native_value=native_value if native_value is not None else "",
+                            recipient=call_target,
                             detail="Assembly contains a potentially value-moving EVM operation; decode operands and runtime context before assigning asset direction.",
                         ))
 
@@ -2760,6 +3234,7 @@ def build_source_index(root: str | Path = ".", *, use_cache: bool = True) -> dic
             "summary": index["summary"],
             "inventory": index["inventory"],
             "root_manifest": root_manifest,
+            "dependency_path_inventory": dependency_path_inventory,
             "source_manifest": source_manifest,
         })
     return index

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -32,6 +33,451 @@ AST_GRAPH_LIMITATIONS = [
 
 class ProtocolGraphError(ValueError):
     """A fail-closed error while deriving compiler or runtime graph evidence."""
+
+
+def strip_solidity_cbor_metadata(bytecode: bytes) -> tuple[bytes, int]:
+    """Remove a validated Solidity CBOR trailer for instruction/source-map indexing.
+
+    The complete runtime bytecode remains available to runtime verification and
+    hashing. The trailer is not executable EVM code and has no source-map PC.
+    """
+    if not isinstance(bytecode, bytes) or len(bytecode) < 4:
+        return bytecode, 0
+    metadata_length = int.from_bytes(bytecode[-2:], "big")
+    if metadata_length <= 0 or metadata_length + 2 >= len(bytecode):
+        return bytecode, 0
+    start = len(bytecode) - metadata_length - 2
+    metadata = bytecode[start:-2]
+    # Solidity metadata is a CBOR map containing a compiler-version key.
+    # Do not strip arbitrary data just because the final two bytes look like
+    # a length. The encoded map must identify the compiler-version key.
+    if (
+        not metadata
+        or (metadata[0] >> 5) != 5
+        or b"dsolc" not in metadata
+    ):
+        return bytecode, 0
+    return bytecode[:start], metadata_length + 2
+
+
+def decode_evm_instruction_pcs(bytecode: str) -> list[int]:
+    """Return executable EVM byte offsets, skipping PUSH data and Solidity CBOR."""
+    if not isinstance(bytecode, str):
+        raise ProtocolGraphError("Compiler deployed bytecode must be hexadecimal text.")
+    raw = bytecode.strip()
+    if raw.startswith(("0x", "0X")):
+        raw = raw[2:]
+    if not raw or len(raw) % 2 or not re.fullmatch(r"[0-9a-fA-F]+", raw):
+        raise ProtocolGraphError("Compiler deployed bytecode is empty, malformed or contains unresolved link placeholders.")
+    full_code = bytes.fromhex(raw)
+    code, _metadata_length = strip_solidity_cbor_metadata(full_code)
+    pcs: list[int] = []
+    pc = 0
+    while pc < len(code):
+        pcs.append(pc)
+        opcode = code[pc]
+        pc += 1
+        if 0x60 <= opcode <= 0x7F:
+            # A truncated PUSH at the end is legal EVM bytecode: absent
+            # immediate bytes are right-padded with zero by the EVM.
+            pc = min(len(code), pc + opcode - 0x5F)
+    return pcs
+
+
+def decode_solidity_source_map(source_map: str) -> list[dict[str, Any]]:
+    """Decode solc's compressed source map, including inherited empty fields."""
+    if not isinstance(source_map, str) or not source_map:
+        raise ProtocolGraphError("Compiler deployed-bytecode sourceMap is missing.")
+    previous: list[Any] = [0, 0, -1, "-", 0]
+    decoded: list[dict[str, Any]] = []
+    for index, encoded in enumerate(source_map.split(";")):
+        fields = encoded.split(":")
+        if len(fields) > 5:
+            raise ProtocolGraphError(f"Source-map entry {index} contains more than five fields.")
+        current = list(previous)
+        for field_index, value in enumerate(fields):
+            if value == "":
+                continue
+            if field_index in {0, 1, 2, 4}:
+                try:
+                    current[field_index] = int(value, 10)
+                except ValueError as exc:
+                    raise ProtocolGraphError(
+                        f"Source-map entry {index} has an invalid numeric field."
+                    ) from exc
+            else:
+                if value not in {"i", "o", "-"}:
+                    raise ProtocolGraphError(f"Source-map entry {index} has an invalid jump marker.")
+                current[field_index] = value
+        if current[0] < 0 or current[1] < 0 or current[2] < -1 or current[4] < 0:
+            raise ProtocolGraphError(f"Source-map entry {index} has a negative offset, length, file ID or modifier depth.")
+        row = {
+            "start": current[0],
+            "length": current[1],
+            "file_id": current[2],
+            "jump": current[3],
+            "modifier_depth": current[4],
+        }
+        decoded.append(row)
+        previous = current
+    return decoded
+
+
+def _compiler_function_for_source_range(
+    build_info: Mapping[str, Any],
+    source_name: str,
+    contract_name: str,
+    start: int,
+    length: int,
+) -> dict[str, Any] | None:
+    """Resolve a source-map byte range to its smallest containing AST function."""
+    output = build_info.get("output")
+    sources = output.get("sources") if isinstance(output, Mapping) else None
+    contracts = output.get("contracts") if isinstance(output, Mapping) else None
+    source = sources.get(source_name) if isinstance(sources, Mapping) else None
+    source_ast = source.get("ast") if isinstance(source, Mapping) else None
+    source_id = source.get("id") if isinstance(source, Mapping) else None
+    contract_rows = contracts.get(source_name) if isinstance(contracts, Mapping) else None
+    contract = contract_rows.get(contract_name) if isinstance(contract_rows, Mapping) else None
+    contract_ast_id = None
+    if isinstance(contract, Mapping):
+        try:
+            contract_ast_id = int(contract.get("metadata", {}).get("settings", {}).get("compilationTarget", {}).get(source_name, -1))
+        except (TypeError, ValueError, AttributeError):
+            contract_ast_id = None
+    if not isinstance(source_ast, Mapping) or type(source_id) is not int:
+        return None
+
+    contract_ast = None
+    for item in source_ast.get("nodes", []):
+        if (
+            isinstance(item, Mapping)
+            and item.get("nodeType") == "ContractDefinition"
+            and item.get("name") == contract_name
+        ):
+            contract_ast = item
+            break
+    if not isinstance(contract_ast, Mapping):
+        return None
+
+    end = start + length
+    candidates = []
+    for member in contract_ast.get("nodes", []):
+        if not isinstance(member, Mapping) or member.get("nodeType") not in {
+            "FunctionDefinition", "ModifierDefinition",
+        }:
+            continue
+        span = member.get("src")
+        if not isinstance(span, str):
+            continue
+        parts = span.split(":")
+        if len(parts) != 3:
+            continue
+        try:
+            member_start, member_length, member_file_id = (int(part) for part in parts)
+        except ValueError:
+            continue
+        if (
+            member_file_id != source_id
+            or member_length <= 0
+            or start < member_start
+            or end > member_start + member_length
+        ):
+            continue
+        node_kind = str(member.get("nodeType"))
+        function_kind = str(member.get("kind") or "function")
+        name = str(member.get("name") or function_kind)
+        parameter_rows = member.get("parameters", {}).get("parameters", []) if isinstance(member.get("parameters"), Mapping) else []
+        parameter_types = []
+        for parameter in parameter_rows:
+            type_info = parameter.get("typeDescriptions") if isinstance(parameter, Mapping) else None
+            type_string = type_info.get("typeString") if isinstance(type_info, Mapping) else None
+            if not isinstance(type_string, str) or not type_string:
+                parameter_types.append("unknown")
+                continue
+            # Canonical source-map display omits data-location decorations.
+            type_name = type_string.split(" ", 1)[0]
+            if type_name.startswith(("contract ", "enum ", "struct ")):
+                type_name = type_name.split(" ", 1)[1]
+            parameter_types.append(type_name)
+        signature_name = (
+            "constructor" if function_kind == "constructor"
+            else "fallback" if function_kind == "fallback"
+            else "receive" if function_kind == "receive"
+            else name
+        )
+        signature = signature_name + "(" + ",".join(parameter_types) + ")"
+        candidates.append((
+            member_length,
+            {
+                "ast_id": member.get("id"),
+                "kind": "function" if node_kind == "FunctionDefinition" else "modifier",
+                "function_kind": function_kind,
+                "name": name,
+                "signature": signature,
+                "contract": contract_name,
+                "source": source_name,
+                "source_span": span,
+                "resolution": "SOLIDITY_COMPILER_AST_CONTAINMENT",
+            },
+        ))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0])
+    smallest = candidates[0][0]
+    nearest = [value for width, value in candidates if width == smallest]
+    if len(nearest) != 1:
+        return {
+            "status": "AMBIGUOUS_COMPILER_FUNCTION",
+            "candidate_count": len(nearest),
+            "candidates": nearest[:8],
+        }
+    return nearest[0]
+
+
+def map_verified_runtime_program_counters(
+    root: str | Path,
+    build_info: Mapping[str, Any],
+    source_name: str,
+    contract_name: str,
+    program_counters: list[int] | tuple[int, ...],
+    runtime_verification: Any,
+    *,
+    deployed_address: str | None = None,
+) -> dict[str, Any]:
+    """Map runtime PCs to Solidity source only after an exact runtime match.
+
+    This function intentionally accepts the RuntimeVerification result object,
+    not a caller-provided boolean. It also checks compiler source bytes against
+    the current project files before returning a source location.
+    """
+    try:
+        try:
+            from .runtime_verification import contract_kind_from_build_info
+        except ImportError:
+            from runtime_verification import contract_kind_from_build_info
+    except Exception:
+        contract_kind_from_build_info = None
+
+    # lk.py historically loads sibling modules as top-level modules after adding
+    # lowkey/ to sys.path, while graph callers may import lowkey.* package names.
+    # Accept either module identity only when both resolve to this exact source
+    # file and the object's class is the module's own RuntimeVerification type.
+    runtime_module = sys.modules.get(type(runtime_verification).__module__)
+    module_file = getattr(runtime_module, "__file__", None)
+    expected_module_file = Path(__file__).with_name("runtime_verification.py").resolve()
+    trusted_runtime_result = bool(
+        type(runtime_verification).__name__ == "RuntimeVerification"
+        and module_file
+        and Path(module_file).resolve() == expected_module_file
+        and getattr(runtime_module, "RuntimeVerification", None) is type(runtime_verification)
+        and hasattr(runtime_verification, "runtime_status")
+        and hasattr(runtime_verification, "verification")
+        and hasattr(runtime_verification, "actual_size")
+    )
+    if not trusted_runtime_result:
+        return {
+            "status": "RUNTIME_IDENTITY_NOT_VERIFIED",
+            "locations": [],
+            "reason": "A RuntimeVerification result from Lowkey's own runtime_verification.py module is required.",
+        }
+    if (
+        runtime_verification.runtime_status != "DEPLOYED"
+        or runtime_verification.verification != "MATCHED"
+        or not isinstance(runtime_verification.actual_size, int)
+        or runtime_verification.actual_size <= 0
+    ):
+        return {
+            "status": "RUNTIME_IDENTITY_NOT_VERIFIED",
+            "locations": [],
+            "reason": "The deployed runtime has not been exactly matched to this compiler artifact.",
+        }
+    if deployed_address is not None and not re.fullmatch(r"0x[0-9a-fA-F]{40}", str(deployed_address)):
+        return {"status": "INVALID_DEPLOYMENT_ADDRESS", "locations": [], "reason": "Deployment address is malformed."}
+    if not isinstance(build_info, Mapping):
+        return {"status": "BUILD_INFO_INVALID", "locations": [], "reason": "Compiler build-info is not an object."}
+    if not isinstance(source_name, str) or not source_name or not isinstance(contract_name, str) or not contract_name:
+        return {"status": "SOURCE_IDENTITY_INVALID", "locations": [], "reason": "A source-qualified contract identity is required."}
+    if not isinstance(program_counters, (list, tuple)) or not program_counters:
+        return {"status": "NO_PROGRAM_COUNTERS", "locations": [], "reason": "No runtime program counters were supplied."}
+
+    base = Path(root).expanduser().resolve()
+    compiler_input = build_info.get("input")
+    compiler_output = build_info.get("output")
+    input_sources = compiler_input.get("sources") if isinstance(compiler_input, Mapping) else None
+    output_sources = compiler_output.get("sources") if isinstance(compiler_output, Mapping) else None
+    output_contracts = compiler_output.get("contracts") if isinstance(compiler_output, Mapping) else None
+    if not all(isinstance(item, Mapping) for item in (input_sources, output_sources, output_contracts)):
+        return {"status": "BUILD_INFO_INVALID", "locations": [], "reason": "Compiler build-info lacks input sources, output sources or contracts."}
+    compiler_source = input_sources.get(source_name)
+    source_output = output_sources.get(source_name)
+    if not isinstance(compiler_source, Mapping) or not isinstance(source_output, Mapping):
+        return {"status": "SOURCE_NOT_IN_BUILD_INFO", "locations": [], "reason": "The source-qualified path is absent from this compiler build."}
+    compiler_content = compiler_source.get("content")
+    if not isinstance(compiler_content, str):
+        return {"status": "SOURCE_CONTENT_UNAVAILABLE", "locations": [], "reason": "Build-info does not contain literal source content."}
+    source_path = _inside(base, source_name)
+    if source_path is None or not source_path.is_file():
+        return {"status": "SOURCE_PATH_INVALID", "locations": [], "reason": "Compiler source path is outside the project or missing."}
+    try:
+        current_content = source_path.read_bytes()
+        compiler_bytes = compiler_content.encode("utf-8")
+    except (OSError, UnicodeError) as exc:
+        return {"status": "SOURCE_READ_ERROR", "locations": [], "reason": str(exc)[:300]}
+    if current_content != compiler_bytes:
+        return {
+            "status": "SOURCE_CHANGED_SINCE_COMPILATION",
+            "locations": [],
+            "reason": "Current source bytes do not match the literal compiler input.",
+            "source": source_name,
+        }
+
+    if contract_kind_from_build_info is None or not contract_kind_from_build_info(build_info, source_name, contract_name):
+        return {"status": "CONTRACT_IDENTITY_UNRESOLVED", "locations": [], "reason": "Compiler AST does not uniquely identify this contract in the requested source."}
+    contracts_for_source = output_contracts.get(source_name)
+    contract_output = contracts_for_source.get(contract_name) if isinstance(contracts_for_source, Mapping) else None
+    evm = contract_output.get("evm") if isinstance(contract_output, Mapping) else None
+    deployed = evm.get("deployedBytecode") if isinstance(evm, Mapping) else None
+    if not isinstance(deployed, Mapping):
+        return {"status": "DEPLOYED_BYTECODE_UNAVAILABLE", "locations": [], "reason": "Compiler output does not contain deployed bytecode metadata."}
+    object_code = deployed.get("object")
+    source_map = deployed.get("sourceMap")
+    try:
+        object_hex = str(object_code).strip()
+        if object_hex[:2].lower() == "0x":
+            object_hex = object_hex[2:]
+        full_runtime = bytes.fromhex(object_hex)
+        _executable_runtime, metadata_length = strip_solidity_cbor_metadata(full_runtime)
+        instruction_pcs = decode_evm_instruction_pcs(object_code)
+        source_entries = decode_solidity_source_map(source_map)
+        terminal_invalid_sentinel_removed = False
+        if len(instruction_pcs) == len(source_entries) + 1:
+            if (
+                instruction_pcs
+                and instruction_pcs[-1] == len(_executable_runtime) - 1
+                and _executable_runtime[-1] == 0xFE
+            ):
+                # solc appends a terminal INVALID sentinel after executable
+                # code. It is present in the deployed runtime but deliberately
+                # has no Solidity source-map entry.
+                instruction_pcs = instruction_pcs[:-1]
+                terminal_invalid_sentinel_removed = True
+    except ProtocolGraphError as exc:
+        return {"status": "SOURCE_MAP_INVALID", "locations": [], "reason": str(exc)}
+    if len(instruction_pcs) != len(source_entries):
+        return {
+            "status": "SOURCE_MAP_INSTRUCTION_COUNT_MISMATCH",
+            "locations": [],
+            "reason": "The compiler source-map entry count does not match decoded deployed-bytecode instructions.",
+            "instruction_count": len(instruction_pcs),
+            "source_map_entries": len(source_entries),
+        }
+    pc_to_index = {pc: index for index, pc in enumerate(instruction_pcs)}
+    source_id_to_name: dict[int, str] = {}
+    source_contents: dict[int, bytes] = {}
+    for path_name, output in output_sources.items():
+        if not isinstance(path_name, str) or not isinstance(output, Mapping):
+            continue
+        source_id = output.get("id")
+        if type(source_id) is not int or source_id < 0:
+            continue
+        input_entry = input_sources.get(path_name)
+        if not isinstance(input_entry, Mapping) or not isinstance(input_entry.get("content"), str):
+            continue
+        path = _inside(base, path_name)
+        if path is None or not path.is_file():
+            continue
+        try:
+            source_bytes = path.read_bytes()
+            expected_bytes = input_entry["content"].encode("utf-8")
+        except (OSError, UnicodeError):
+            continue
+        if source_bytes != expected_bytes:
+            continue
+        if source_id in source_id_to_name:
+            # Duplicate source IDs invalidate identity rather than being
+            # resolved by whichever path happens to be visited last.
+            return {"status": "SOURCE_ID_AMBIGUOUS", "locations": [], "reason": f"Compiler source ID {source_id} is duplicated."}
+        source_id_to_name[source_id] = path_name
+        source_contents[source_id] = source_bytes
+
+    locations: list[dict[str, Any]] = []
+    seen_pcs: set[int] = set()
+    unresolved: list[dict[str, Any]] = []
+    for raw_pc in program_counters:
+        if isinstance(raw_pc, bool) or not isinstance(raw_pc, int) or raw_pc < 0:
+            unresolved.append({"program_counter": raw_pc, "reason": "invalid program counter"})
+            continue
+        if raw_pc in seen_pcs:
+            continue
+        seen_pcs.add(raw_pc)
+        instruction_index = pc_to_index.get(raw_pc)
+        if instruction_index is None:
+            unresolved.append({"program_counter": raw_pc, "reason": "not an instruction boundary in the verified deployed bytecode"})
+            continue
+        entry = source_entries[instruction_index]
+        source_id = entry["file_id"]
+        path_name = source_id_to_name.get(source_id)
+        source_bytes = source_contents.get(source_id)
+        start, length = entry["start"], entry["length"]
+        if path_name is None or source_bytes is None:
+            unresolved.append({"program_counter": raw_pc, "reason": "source map refers to an unavailable or generated source ID"})
+            continue
+        end = start + length
+        if length <= 0 or start < 0 or end > len(source_bytes):
+            unresolved.append({"program_counter": raw_pc, "reason": "source range is empty or outside verified source bytes"})
+            continue
+        newline = bytes([10])
+        line = source_bytes.count(newline, 0, start) + 1
+        previous_newline = source_bytes.rfind(newline, 0, start)
+        column = start - (previous_newline + 1) + 1
+        line_end = source_bytes.find(newline, start)
+        if line_end < 0:
+            line_end = len(source_bytes)
+        snippet = source_bytes[start:line_end].decode("utf-8", "replace").strip()
+        function_identity = _compiler_function_for_source_range(
+            build_info, path_name, contract_name, start, length,
+        )
+        locations.append({
+            "program_counter": raw_pc,
+            "instruction_index": instruction_index,
+            "source": path_name,
+            "start": start,
+            "length": length,
+            "line": line,
+            "column": column,
+            "snippet": snippet[:240],
+            "function": function_identity,
+            "jump": entry["jump"],
+            "modifier_depth": entry["modifier_depth"],
+        })
+
+    status = "SOURCE_LOCATIONS_RESOLVED" if locations and not unresolved else (
+        "SOURCE_LOCATIONS_PARTIAL" if locations else "SOURCE_LOCATIONS_UNAVAILABLE"
+    )
+    return {
+        "status": status,
+        "locations": locations,
+        "unresolved": unresolved,
+        "source_identity": {
+            "source": source_name,
+            "contract": contract_name,
+            "source_sha256": _sha256(compiler_bytes),
+            "compiler_version": build_info.get("solcVersion") or build_info.get("compilerVersion"),
+            "deployed_bytecode_sha256": _sha256(full_runtime),
+            "solidity_cbor_metadata_bytes_excluded_from_pc_index": metadata_length,
+            "solc_terminal_invalid_sentinel_omitted_from_source_map": terminal_invalid_sentinel_removed,
+            "deployed_address": str(deployed_address).lower() if deployed_address else None,
+            "runtime_verification": runtime_verification.verification,
+            "runtime_size": runtime_verification.actual_size,
+        },
+        "evidence": "SOLC_DEPLOYED_BYTECODE_SOURCE_MAP_PLUS_EXACT_RUNTIME_ARTIFACT_MATCH",
+        "limitations": [
+            "A source location identifies the compiler-mapped instruction range; it does not prove a vulnerability.",
+            "The caller must ensure the verified runtime belongs to the exact code address and execution block represented by the trace frame.",
+            "Generated/Yul source IDs and unresolved source files are left unmapped.",
+        ],
+    }
 
 
 def _sha256(data: bytes) -> str:
@@ -532,11 +978,43 @@ def runtime_trace_graph(root: str | Path) -> dict[str, Any]:
     edges: list[dict[str, Any]] = []
     rejected: list[dict[str, str]] = []
     streams = 0
+    expected_project_hash = _sha256(str(base).encode("utf-8"))
+    attested_source_map_artifacts: set[tuple[str, str]] = set()
+    journal_status = "UNAVAILABLE"
+    try:
+        try:
+            from . import audit_context as _audit_context
+        except ImportError:
+            import audit_context as _audit_context
+        journal = _audit_context.inspect_event_journal(base, include_records=True)
+        journal_status = str(journal.get("status") or "UNAVAILABLE")
+        if journal_status == "VALID_HASH_CHAIN":
+            for event in journal.get("records") or []:
+                if not isinstance(event, dict) or event.get("type") != "runtime-source-map-evidence" or event.get("status") != "completed":
+                    continue
+                data = event.get("data")
+                if not isinstance(data, dict) or data.get("project_root_sha256") != expected_project_hash:
+                    continue
+                artifact_path = data.get("artifact_path")
+                digest = data.get("report_sha256")
+                if (
+                    isinstance(artifact_path, str)
+                    and artifact_path.startswith(".audit/runtime-traces/")
+                    and not Path(artifact_path).is_absolute()
+                    and ".." not in Path(artifact_path).parts
+                    and isinstance(digest, str)
+                    and re.fullmatch(r"[0-9a-f]{64}", digest)
+                ):
+                    attested_source_map_artifacts.add((artifact_path, digest))
+    except Exception:
+        journal_status = "UNAVAILABLE"
     for path in files:
         try:
             if path.stat().st_size > MAX_TRACE_BYTES:
                 continue
-            payload = json.loads(path.read_text(encoding="utf-8"))
+            raw_payload = path.read_bytes()
+            payload = json.loads(raw_payload.decode("utf-8"))
+            payload_sha256 = _sha256(raw_payload)
         except (OSError, UnicodeError, json.JSONDecodeError):
             continue
         for stream_path, owner, events in _find_trace_streams(payload):
@@ -570,10 +1048,23 @@ def runtime_trace_graph(root: str | Path) -> dict[str, Any]:
                 continue
             streams += 1
             run_id = owner.get("run_id") or owner.get("transaction_hash") or owner.get("tx_hash")
+            frame_execution = owner.get("frame_execution")
+            frame_mappings = owner.get("frame_source_mappings")
+            artifact_relative_path = path.relative_to(base).as_posix()
+            artifact_attested = (
+                artifact_relative_path.startswith(".audit/runtime-traces/")
+                and (artifact_relative_path, payload_sha256) in attested_source_map_artifacts
+                and owner.get("project_root_sha256") == expected_project_hash
+                and journal_status == "VALID_HASH_CHAIN"
+            )
+            if not isinstance(frame_execution, dict):
+                frame_execution = {}
+            if not isinstance(frame_mappings, dict) or not artifact_attested:
+                frame_mappings = {}
             for event in normalized:
                 if not event.get("accessor") or not event.get("account"):
                     continue
-                edges.append({
+                edge = {
                     "kind": "runtime_call_observed",
                     "operation_kind": event["kind"],
                     "source": event["accessor"],
@@ -586,7 +1077,64 @@ def runtime_trace_graph(root: str | Path) -> dict[str, Any]:
                     "artifact": path.relative_to(base).as_posix(),
                     "stream": stream_path,
                     "seq": event["seq"],
-                })
+                }
+                frame = frame_execution.get(str(event["seq"]))
+                mapping = frame_mappings.get(str(event["seq"]))
+                if isinstance(frame, dict) and isinstance(mapping, dict):
+                    identity = mapping.get("source_identity")
+                    locations = mapping.get("locations")
+                    code_address = str(frame.get("code_address") or "").lower()
+                    verified_locations = []
+                    if (
+                        mapping.get("status") in {"SOURCE_LOCATIONS_RESOLVED", "SOURCE_LOCATIONS_PARTIAL"}
+                        and mapping.get("evidence") == "SOLC_DEPLOYED_BYTECODE_SOURCE_MAP_PLUS_EXACT_RUNTIME_ARTIFACT_MATCH"
+                        and isinstance(identity, dict)
+                        and identity.get("runtime_verification") == "MATCHED"
+                        and str(identity.get("deployed_address") or "").lower() == code_address
+                        and isinstance(locations, list)
+                    ):
+                        source_name = identity.get("source")
+                        source_hash = identity.get("source_sha256")
+                        source_path = _inside(base, source_name) if isinstance(source_name, str) else None
+                        try:
+                            current_hash = _sha256(source_path.read_bytes()) if source_path and source_path.is_file() else None
+                        except OSError:
+                            current_hash = None
+                        pcs = frame.get("program_counters")
+                        pc_set = set(pcs) if isinstance(pcs, list) and all(type(pc) is int and pc >= 0 for pc in pcs) else set()
+                        if current_hash == source_hash and pc_set:
+                            for location in locations:
+                                if (
+                                    isinstance(location, dict)
+                                    and location.get("source") == source_name
+                                    and type(location.get("program_counter")) is int
+                                    and location["program_counter"] in pc_set
+                                    and type(location.get("line")) is int
+                                    and location["line"] > 0
+                                    and type(location.get("start")) is int
+                                    and type(location.get("length")) is int
+                                    and location["length"] > 0
+                                ):
+                                    verified_locations.append({
+                                        "source": source_name,
+                                        "line": location["line"],
+                                        "column": location.get("column"),
+                                        "start": location["start"],
+                                        "length": location["length"],
+                                        "program_counter": location["program_counter"],
+                                        "snippet": str(location.get("snippet") or "")[:240],
+                                    })
+                    if verified_locations:
+                        edge["source_mapping"] = {
+                            "status": "SOURCE_MAPPING_VERIFIED",
+                            "source": identity["source"],
+                            "contract": identity.get("contract"),
+                            "code_address": code_address,
+                            "source_sha256": identity.get("source_sha256"),
+                            "locations": verified_locations,
+                            "evidence": "saved frame PCs + exact runtime/artifact match + current compiler source bytes",
+                        }
+                edges.append(edge)
 
     status = "RUNTIME_TRACE_OBSERVED" if streams else "RUNTIME_TRACE_UNAVAILABLE"
     return {
@@ -594,10 +1142,16 @@ def runtime_trace_graph(root: str | Path) -> dict[str, Any]:
         "streams": streams,
         "edges": edges,
         "rejected": rejected,
+        "source_mapping_attestation": {
+            "journal_status": journal_status,
+            "attested_artifacts": len(attested_source_map_artifacts),
+            "project_root_sha256": expected_project_hash,
+        },
         "limitations": [
             "Runtime edges are observed only for the saved executions represented in these trace artifacts.",
             "Missing or null caller/target fields are not inferred.",
             "A trace-derived call graph is not a reachability proof for all protocol states.",
+            "Runtime source links are surfaced only when the saved frame mapping carries an exact runtime match, current compiler-source hash, matching code address and observed frame PCs.",
         ],
     }
 

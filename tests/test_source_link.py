@@ -14,7 +14,7 @@ if str(LOWKEY) not in sys.path:
     sys.path.insert(0, str(LOWKEY))
 
 from source_index import build_source_index
-from source_link import _link_parser, main, render_link, run_flow
+from source_link import _link_parser, _render_asset_flows, main, render_link, run_flow
 from source_graph import build_protocol_graph
 
 
@@ -121,6 +121,44 @@ class SourceLinkTests(unittest.TestCase):
 
     def _index(self, root):
         return build_source_index(root, use_cache=False)
+
+    def test_asset_summary_keeps_approval_transfer_nft_and_batch_mint_distinct(self):
+        values = [
+            {
+                "asset": "erc20", "token": "stakeToken", "direction": "allowance",
+                "status": "APPROVAL_ATTEMPT", "operation_kind": "TOKEN_APPROVAL",
+                "method": "approve", "spender": "router", "amount": "amount",
+                "file": "src/Vault.sol", "line": 20,
+            },
+            {
+                "asset": "erc20", "token": "stakeToken", "direction": "out",
+                "status": "TRANSFER_ATTEMPT", "operation_kind": "TOKEN_TRANSFER",
+                "method": "transferFrom", "sender": "alice", "recipient": "vault",
+                "amount": "amount", "file": "src/Vault.sol", "line": 30,
+            },
+            {
+                "asset": "erc721", "token": "nft", "direction": "nft-approval",
+                "status": "APPROVAL_ATTEMPT", "operation_kind": "NFT_APPROVAL",
+                "spender": "marketplace", "token_id": "tokenId",
+                "file": "src/Vault.sol", "line": 40,
+            },
+            {
+                "asset": "erc1155", "token": "items", "direction": "mint",
+                "status": "MINT_ATTEMPT", "operation_kind": "ERC1155_BATCH_MINT",
+                "recipient": "user", "token_ids": "ids", "amounts": "amounts",
+                "file": "src/Vault.sol", "line": 50,
+            },
+        ]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            _render_asset_flows(values, limit=10)
+        rendered = output.getvalue()
+        self.assertIn("ASSET FLOW / CAPABILITY / PERMISSION", rendered)
+        self.assertIn("allows router to spend amount", rendered)
+        self.assertIn("transfer: from alice to vault", rendered)
+        self.assertIn("approves marketplace for token #tokenId", rendered)
+        self.assertIn("batch mint: to user · IDs ids · amounts amounts", rendered)
+        self.assertIn("4 distinct operation type(s)", rendered)
 
     def test_function_link_shows_callers_helpers_storage_and_events(self):
         temporary, root = self.fixture()

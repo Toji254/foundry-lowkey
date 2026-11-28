@@ -21,6 +21,94 @@ spec.loader.exec_module(lk)
 
 
 class LowkeyCastTests(unittest.TestCase):
+    def test_low_level_rpc_blocks_unknown_and_mutating_methods_without_capability(self):
+        with patch.object(lk.urllib_request, "urlopen") as request:
+            self.assertIsNone(lk.rpc_json(
+                "http://127.0.0.1:8545", "vendor_mutateState", [{"x": 1}]
+            ))
+            self.assertIsNone(lk.rpc_json(
+                "http://127.0.0.1:8545", "anvil_loadState", ["0x1234"]
+            ))
+            self.assertIsNone(lk.rpc_json(
+                "http://127.0.0.1:8545", "eth_sendTransaction", [{"to": "0x" + "11" * 20}]
+            ))
+        request.assert_not_called()
+
+    def test_low_level_rpc_allows_an_allowlisted_read_method(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return b'{"jsonrpc":"2.0","id":1,"result":"0x539"}'
+
+        with patch.object(lk.urllib_request, "urlopen", return_value=Response()) as request:
+            result = lk.rpc_json("http://127.0.0.1:8545", "eth_chainId", [])
+        self.assertEqual(result, "0x539")
+        request.assert_called_once()
+
+    def test_rpc_json_ok_refuses_unmanaged_mutation_before_network_request(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(
+                lk.operation_safety, "require_managed_local_evm",
+                return_value=(False, {}, "not a managed session"),
+            ), patch.object(lk.urllib_request, "urlopen") as request:
+                ok, detail = lk.rpc_json_ok(
+                    "http://127.0.0.1:8545", "anvil_setCode",
+                    ["0x" + "11" * 20, "0x6000"], project_root=temp,
+                )
+        self.assertFalse(ok)
+        self.assertIn("not a managed session", detail)
+        request.assert_not_called()
+
+    def test_rpc_json_ok_journals_attempt_before_managed_mutation(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return b'{"jsonrpc":"2.0","id":1,"result":null}'
+
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(
+                lk.operation_safety, "require_managed_local_evm",
+                return_value=(True, {"managed_session_id": "fixture-session"}, None),
+            ), patch.object(lk.audit_context, "emit") as emit, patch.object(
+                lk.urllib_request, "urlopen", return_value=Response()
+            ) as request:
+                ok, result = lk.rpc_json_ok(
+                    "http://127.0.0.1:8545", "anvil_setCode",
+                    ["0x" + "11" * 20, "0x6000"], project_root=temp,
+                )
+        self.assertTrue(ok)
+        self.assertIsNone(result)
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(emit.call_count, 2)
+        self.assertEqual(emit.call_args_list[0].kwargs["status"], "attempted")
+        self.assertEqual(emit.call_args_list[1].kwargs["status"], "completed")
+
+    def test_rpc_json_ok_journal_failure_blocks_mutation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(
+                lk.operation_safety, "require_managed_local_evm",
+                return_value=(True, {"managed_session_id": "fixture-session"}, None),
+            ), patch.object(
+                lk.audit_context, "emit", side_effect=RuntimeError("journal corrupt")
+            ), patch.object(lk.urllib_request, "urlopen") as request:
+                ok, detail = lk.rpc_json_ok(
+                    "http://127.0.0.1:8545", "anvil_setCode",
+                    ["0x" + "11" * 20, "0x6000"], project_root=temp,
+                )
+        self.assertFalse(ok)
+        self.assertIn("no RPC request was sent", detail)
+        request.assert_not_called()
+
     def test_save_config_keeps_fixture_rpc_out_of_global_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             config_path = pathlib.Path(tmp) / "config.json"
@@ -499,6 +587,70 @@ class LowkeyCastTests(unittest.TestCase):
                 }):
                     code = lk.run_auto_target(config)
         self.assertEqual(code, 2)
+
+    def test_state_variable_records_resolve_struct_fields_nested_in_mapping_values(self):
+        types = {
+            "t_mapping": {
+                "encoding": "mapping",
+                "label": "mapping(bytes32 => struct VotingContract.Proposal)",
+                "key": "t_bytes32",
+                "value": "t_struct",
+                "numberOfBytes": "32",
+            },
+            "t_struct": {
+                "encoding": "inplace",
+                "label": "struct VotingContract.Proposal",
+                "numberOfBytes": "96",
+                "members": [
+                    {"label": "title", "type": "t_string", "slot": "0", "offset": 0},
+                    {"label": "deadline", "type": "t_uint256", "slot": "1", "offset": 0},
+                    {"label": "options", "type": "t_array", "slot": "2", "offset": 0},
+                ],
+            },
+            "t_string": {"encoding": "bytes", "label": "string", "numberOfBytes": "32"},
+            "t_uint256": {"encoding": "inplace", "label": "uint256", "numberOfBytes": "32"},
+            "t_array": {"encoding": "dynamic_array", "label": "string[]", "base": "t_string", "numberOfBytes": "32"},
+            "t_bytes32": {"encoding": "inplace", "label": "bytes32", "numberOfBytes": "32"},
+        }
+        artifact = {"storageLayout": {"types": types, "storage": [
+            {"label": "IDs", "type": "t_mapping", "slot": "4", "offset": 0},
+        ]}}
+        with patch.object(lk, "_state_variable_layout_data", return_value=(types, artifact["storageLayout"]["storage"])):
+            records = lk._function_state_variable_records({}, artifact, None, "VotingContract", set())
+        self.assertEqual(records[0]["type"], "mapping(bytes32 => struct VotingContract.Proposal)")
+        self.assertEqual(
+            [(field["name"], field["type"], field["slot"]) for field in records[0]["struct_members"]],
+            [("title", "string", "0"), ("deadline", "uint256", "1"), ("options", "string[]", "2")],
+        )
+
+    def test_state_variable_inventory_wraps_full_mapping_type_and_struct_fields(self):
+        records = [{
+            "name": "IDs",
+            "type": "mapping(bytes32 => struct VotingContract.Proposal)",
+            "visibility": "public",
+            "slot": "4",
+            "offset": 0,
+            "access": "ABI GETTER",
+            "storage": True,
+            "source": "VotingContract.sol:12",
+            "struct_members": [
+                {"name": "title", "type": "string", "slot": "0", "offset": 0},
+                {"name": "deadline", "type": "uint256", "slot": "1", "offset": 0},
+                {"name": "options", "type": "string[]", "slot": "2", "offset": 0},
+            ],
+        }]
+        output = io.StringIO()
+        with redirect_stdout(output):
+            lk._print_state_variable_inventory(records)
+            lk._print_state_variable_inventory(records, verbose=True)
+        rendered = output.getvalue()
+        self.assertIn("IDs", rendered)
+        self.assertIn("mapping(bytes32", rendered)
+        self.assertIn("struct VotingContract.Proposal", rendered)
+        self.assertIn("struct field: title : string", rendered)
+        self.assertIn("struct field: deadline : uint256", rendered)
+        self.assertIn("struct field: options : string[]", rendered)
+        self.assertNotIn("Proposal...", rendered)
 
     def test_state_diff_blocks_undeployed_target(self):
         config = {
@@ -1284,6 +1436,9 @@ class LowkeyCastTests(unittest.TestCase):
         }
         with patch.object(lk, "load_abi", return_value=[]), patch.object(
             lk, "resolve_wallet_key", return_value=None
+        ), patch.object(
+            lk, "_cast_rpc_network_identity",
+            return_value={"identity_verified": True, "managed_session_verified": True, "execution_boundary": "MANAGED_LOCAL_EVM", "identity_fingerprint": "f" * 64, "chain_id": 31337, "genesis_hash": "0x" + "aa" * 32, "endpoint_fingerprint": "e" * 64, "managed_session_id": "unit-session"},
         ), patch.object(lk, "cast_output", return_value=(1, "", error)):
             result = lk.run_cast(["send", "setNumber(uint256)", "53", "--from", "0x2222222222222222222222222222222222222222", "--yes", "--rpc-url", "http://127.0.0.1:8545"], config, capture=True)
 
@@ -1292,6 +1447,175 @@ class LowkeyCastTests(unittest.TestCase):
         self.assertIn("Reason: invalid number", result.text)
         self.assertIn("No transaction was submitted", result.text)
         self.assertNotIn("Failed to estimate gas:", result.text)
+
+    def test_external_interactive_send_requires_network_target_bound_confirmation(self):
+        target = "0x" + "1" * 40
+        rpc = "https://rpc.example.invalid"
+        config = {
+            "target": target,
+            "target_contract": "Example",
+            "rpc": "http://127.0.0.1:8545",
+            "wallets": {},
+            "labels": {},
+            "aliases": {},
+            "project_roots": {},
+            "abi_paths": {},
+            "_ephemeral": True,
+        }
+        network = lk.operation_safety.identify_network(
+            rpc, chain_id=1, genesis_hash="0x" + "aa" * 32
+        )
+        intent = lk.operation_safety.build_transaction_intent(
+            network_identity=network,
+            sender="0x" + "2" * 40,
+            destination=target,
+            value_wei=0,
+            calldata="0x12345678",
+            function_signature="ping()",
+        )
+        phrase = lk.operation_safety.external_confirmation_phrase(
+            target, 1, "rpc.example.invalid", intent["intent_sha256"]
+        )
+        answers = iter(["wrong confirmation"])
+        output = io.StringIO()
+        with patch.object(lk, "load_abi", return_value=[]), \
+             patch.object(lk, "resolve_wallet_key", return_value=None), \
+             patch.object(lk, "effective_rpc", return_value=rpc), \
+             patch.object(lk, "_print_transaction_preview", return_value=None), \
+             patch.object(lk, "_cast_rpc_network_identity", return_value=network), \
+             patch.object(lk, "_pin_cast_automatic_transaction_parameters", return_value={"nonce": 7}) as pin_parameters, \
+             patch.object(lk, "_verify_pinned_cast_automatic_parameters") as verify_parameters, \
+             patch.object(lk, "_cast_transaction_intent", return_value=intent), \
+             patch("builtins.input", side_effect=lambda prompt: next(answers)), \
+             patch.object(lk, "cast_output") as cast_output, \
+             redirect_stdout(output):
+            result = lk.run_cast(
+                ["send", "ping()", "--from", "0x" + "2" * 40, "--rpc-url", rpc],
+                config,
+                capture=False,
+            )
+        self.assertEqual(result, 1)
+        self.assertIn("External broadcast cancelled", output.getvalue())
+        self.assertIn(intent["intent_sha256"], output.getvalue())
+        pin_parameters.assert_called_once()
+        verify_parameters.assert_not_called()
+        cast_output.assert_not_called()
+
+    def test_external_send_confirmation_is_invalidated_when_intent_changes(self):
+        target = "0x" + "1" * 40
+        rpc = "https://rpc.example.invalid"
+        sender = "0x" + "2" * 40
+        network = lk.operation_safety.identify_network(
+            rpc, chain_id=1, genesis_hash="0x" + "aa" * 32
+        )
+        original = lk.operation_safety.build_transaction_intent(
+            network_identity=network, sender=sender, destination=target,
+            value_wei=0, calldata="0x12345678", function_signature="ping()",
+        )
+        changed = lk.operation_safety.build_transaction_intent(
+            network_identity=network, sender=sender, destination=target,
+            value_wei=1, calldata="0x12345678", function_signature="ping()",
+        )
+        phrase = lk.operation_safety.external_confirmation_phrase(
+            target, 1, "rpc.example.invalid", original["intent_sha256"]
+        )
+        output = io.StringIO()
+        config = {
+            "target": target, "target_contract": "Example", "rpc": "http://127.0.0.1:8545",
+            "wallets": {}, "labels": {}, "aliases": {}, "project_roots": {},
+            "abi_paths": {}, "_ephemeral": True,
+        }
+        with patch.object(lk, "load_abi", return_value=[]), \
+             patch.object(lk, "resolve_wallet_key", return_value=None), \
+             patch.object(lk, "effective_rpc", return_value=rpc), \
+             patch.object(lk, "_print_transaction_preview", return_value=None), \
+             patch.object(lk, "_cast_rpc_network_identity", return_value=network), \
+             patch.object(lk, "_pin_cast_automatic_transaction_parameters", return_value={"nonce": 7}) as pin_parameters, \
+             patch.object(lk, "_verify_pinned_cast_automatic_parameters") as verify_parameters, \
+             patch.object(lk, "_cast_transaction_intent", side_effect=[original, changed]), \
+             patch("builtins.input", return_value=phrase), \
+             patch.object(lk, "cast_output") as cast_output, \
+             redirect_stdout(output), \
+             redirect_stderr(output):
+            result = lk.run_cast(
+                ["send", "ping()", "--from", sender, "--rpc-url", rpc],
+                config,
+                capture=False,
+            )
+        self.assertEqual(result, 1)
+        self.assertIn("transaction intent changed after confirmation", output.getvalue().lower())
+        pin_parameters.assert_called_once()
+        verify_parameters.assert_called_once()
+        cast_output.assert_not_called()
+
+    def test_yes_does_not_bypass_interactive_external_intent_confirmation(self):
+        target = "0x" + "1" * 40
+        rpc = "https://rpc.example.invalid"
+        sender = "0x" + "2" * 40
+        network = lk.operation_safety.identify_network(
+            rpc, chain_id=1, genesis_hash="0x" + "aa" * 32
+        )
+        intent = lk.operation_safety.build_transaction_intent(
+            network_identity=network, sender=sender, destination=target,
+            value_wei=0, calldata="0x12345678", function_signature="ping()",
+        )
+        output = io.StringIO()
+        config = {
+            "target": target, "target_contract": "Example", "rpc": "http://127.0.0.1:8545",
+            "wallets": {}, "labels": {}, "aliases": {}, "project_roots": {},
+            "abi_paths": {}, "_ephemeral": True,
+        }
+        with patch.object(lk, "load_abi", return_value=[]), \
+             patch.object(lk, "resolve_wallet_key", return_value=None), \
+             patch.object(lk, "effective_rpc", return_value=rpc), \
+             patch.object(lk, "_transaction_preview_gas", return_value={"status": "ok", "sender_resolved": True}), \
+             patch.object(lk, "_print_transaction_preview", return_value=None), \
+             patch.object(lk, "_cast_rpc_network_identity", return_value=network), \
+             patch.object(lk, "_pin_cast_automatic_transaction_parameters", return_value={"nonce": 7}) as pin_parameters, \
+             patch.object(lk, "_verify_pinned_cast_automatic_parameters") as verify_parameters, \
+             patch.object(lk, "_cast_transaction_intent", return_value=intent), \
+             patch("builtins.input", return_value="not the typed phrase"), \
+             patch.object(lk, "cast_output") as cast_output, \
+             redirect_stdout(output):
+            result = lk.run_cast(
+                ["send", "ping()", "--from", sender, "--yes", "--rpc-url", rpc],
+                config,
+                capture=False,
+            )
+        self.assertEqual(result, 1)
+        self.assertIn("External broadcast cancelled", output.getvalue())
+        pin_parameters.assert_called_once()
+        verify_parameters.assert_not_called()
+        cast_output.assert_not_called()
+
+    def test_external_rpc_send_with_yes_is_still_blocked_in_capture_mode(self):
+        target = "0x" + "1" * 40
+        rpc = "https://rpc.example.invalid"
+        config = {
+            "target": target,
+            "target_contract": "Example",
+            "rpc": "http://127.0.0.1:8545",
+            "wallets": {},
+            "labels": {},
+            "aliases": {},
+            "project_roots": {},
+            "abi_paths": {},
+            "_ephemeral": True,
+        }
+        with patch.object(lk, "load_abi", return_value=[]), \
+             patch.object(lk, "resolve_wallet_key", return_value=None), \
+             patch.object(lk, "effective_rpc", return_value=rpc), \
+             patch.object(lk, "_transaction_preview_gas", return_value={"status": "ok", "sender_resolved": True}), \
+             patch.object(lk, "rpc_json", return_value="0x1"), \
+             patch.object(lk, "cast_output") as cast_output:
+            result = lk.run_cast(
+                ["send", "ping()", "--from", "0x" + "2" * 40, "--yes", "--rpc-url", rpc],
+                config,
+                capture=True,
+            )
+        self.assertEqual(result.code, 1)
+        self.assertIn("External broadcast blocked", result.text)
+        cast_output.assert_not_called()
 
     def test_failed_send_preserves_transaction_hash_when_cast_returns_one(self):
         target = "0x" + "1" * 40
@@ -1309,6 +1633,9 @@ class LowkeyCastTests(unittest.TestCase):
         }
         with patch.object(lk, "load_abi", return_value=[]), patch.object(
             lk, "resolve_wallet_key", return_value=None
+        ), patch.object(
+            lk, "_cast_rpc_network_identity",
+            return_value={"identity_verified": True, "managed_session_verified": True, "execution_boundary": "MANAGED_LOCAL_EVM", "identity_fingerprint": "f" * 64, "chain_id": 31337, "genesis_hash": "0x" + "aa" * 32, "endpoint_fingerprint": "e" * 64, "managed_session_id": "unit-session"},
         ), patch.object(
             lk, "cast_output",
             return_value=(1, f"transactionHash: {tx_hash}", "execution reverted: invalid number"),
@@ -2417,6 +2744,55 @@ class LowkeyCastTests(unittest.TestCase):
         }
         self.assertEqual(lk._rpc_error_hex_values(error), [payload])
 
+    def test_send_revert_guidance_separates_observation_and_builds_expected_revert_probe(self):
+        target = "0x" + "1" * 40
+        caller = "0x" + "2" * 40
+        argument = "0x" + "3" * 64
+        item = {
+            "type": "function",
+            "name": "upgradeTo",
+            "inputs": [{"name": "implementation", "type": "address"}],
+        }
+        command = ["cast", "send", "--value", "1ether"]
+        remaining = ["send", "upgradeTo(address)", argument]
+        output = io.StringIO()
+        with patch.object(lk, "_cast_call_argument_positions", return_value=([0], [])), redirect_stdout(output):
+            lk._print_preflight_revert_outcome(
+                {"target": target}, command, remaining, item, "Mallory", True
+            )
+        rendered = output.getvalue()
+        self.assertIn("SIMULATION RESULT: REVERTED", rendered)
+        self.assertIn("SECURITY EXPECTATION: NOT ASSERTED", rendered)
+        self.assertIn("lk probe 'upgradeTo(address)'", rendered)
+        self.assertIn(argument, rendered)
+        self.assertIn("--actor Mallory", rendered)
+        self.assertIn("--value 1ether", rendered)
+        self.assertIn("--expect-revert", rendered)
+        self.assertIn("TRANSACTION: NOT BROADCAST", rendered)
+        self.assertIn("STATE: unchanged", rendered)
+
+    def test_send_revert_guidance_does_not_drop_explicit_rpc_or_sender_overrides(self):
+        item = {
+            "type": "function",
+            "name": "upgradeTo",
+            "inputs": [{"name": "implementation", "type": "address"}],
+        }
+        remaining = ["send", "upgradeTo(address)", "0x" + "3" * 64]
+        with patch.object(lk, "_cast_call_argument_positions", return_value=([0], [])):
+             rpc_command = ["cast", "send", "--rpc-url", "http://127.0.0.1:8546"]
+             sender_command = ["cast", "send", "--from", "0x" + "2" * 40]
+             self.assertIsNone(lk._preflight_expected_revert_command({}, rpc_command, remaining, item, "Mallory"))
+             self.assertIsNone(lk._preflight_expected_revert_command({}, sender_command, remaining, item, "Mallory"))
+
+    def test_send_revert_guidance_marks_unresolved_signer_as_inconclusive(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            lk._print_preflight_revert_outcome({}, [], [], None, None, False)
+        rendered = output.getvalue()
+        self.assertIn("SECURITY EVIDENCE: INCONCLUSIVE", rendered)
+        self.assertNotIn("SECURITY EXPECTATION: NOT ASSERTED", rendered)
+        self.assertIn("TRANSACTION: NOT BROADCAST", rendered)
+
     def test_failed_send_simulation_recovers_custom_error_payload_without_broadcast(self):
         target = "0x" + "1" * 40
         caller = "0x" + "2" * 40
@@ -3504,14 +3880,22 @@ contract Pool {
 
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
+            managed_identity = {
+                "project_id": "project-1", "network_session_id": "session-1",
+                "chain_id": 31337, "identity_block_hash": "0x" + "aa" * 32,
+                "genesis_hash": "0x" + "aa" * 32, "rpc_fingerprint": "f" * 64,
+                "rpc_origin": "http://127.0.0.1:8545", "reuse_permitted": True,
+            }
             with patch.object(lk.subprocess, "run", return_value=completed), \
                  patch.object(lk, "cast_output", side_effect=fake_cast), \
+                 patch.object(lk, "_current_deployment_network_identity", return_value=managed_identity), \
+                 patch.object(lk, "_record_operation_impact"), \
                  patch.object(
                      lk, "_lab_review_deployment", return_value="deploy"
                  ) as review:
                 address, reason = lk._deploy_artifact_locally(
                     {}, root, "http://127.0.0.1:8545",
-                    [sender], artifact, [],
+                    [sender], artifact, [], network_identity=managed_identity,
                 )
 
         review.assert_called_once()
@@ -4002,6 +4386,39 @@ contract Pool {
         self.assertIn("<redacted>", redacted)
         self.assertNotIn(key, redacted)
         self.assertIn("<redacted>", lk.redact_secrets("--jwt-secret supersecret"))
+
+    def test_run_cast_rpc_mutations_require_managed_local_session(self):
+        rpc = "http://127.0.0.1:8545"
+        config = {"target": None, "rpc": rpc, "wallets": {}, "labels": {}, "aliases": {}, "project_roots": {}, "abi_paths": {}}
+        with patch.object(lk, "effective_rpc", return_value=rpc), \
+             patch.object(lk, "cast_output") as cast_output:
+            result = lk.run_cast(["rpc", "anvil_setBalance", "0x" + "1" * 40, "0x1"], config, capture=True)
+        self.assertNotEqual(result.code, 0)
+        self.assertIn("process-owned Lowkey Anvil session", result.text)
+        cast_output.assert_not_called()
+
+    def test_run_cast_rpc_reads_are_still_allowed_without_mutation_confirmation(self):
+        rpc = "https://rpc.example"
+        config = {"target": None, "rpc": rpc, "wallets": {}, "labels": {}, "aliases": {}, "project_roots": {}, "abi_paths": {}}
+        with patch.object(lk, "effective_rpc", return_value=rpc), \
+             patch.object(lk, "cast_output", return_value=(0, "0x1", "")) as cast_output:
+            result = lk.run_cast(["rpc", "eth_chainId"], config, capture=True)
+        self.assertEqual(result.code, 0)
+        cast_output.assert_called_once()
+
+    def test_raw_transaction_shortcut_cannot_bypass_reviewed_send(self):
+        with patch.object(lk, "cast_output") as cast_output:
+            result = lk.run_raw({}, ["send", "0x" + "1" * 40, "--value", "1"])
+        self.assertEqual(result, 2)
+        cast_output.assert_not_called()
+
+    def test_raw_rpc_mutation_is_blocked_on_unverified_endpoint(self):
+        rpc = "http://127.0.0.1:8545"
+        with patch.object(lk, "effective_rpc", return_value=rpc), \
+             patch.object(lk, "cast_output") as cast_output:
+            result = lk.run_raw({"rpc": rpc}, ["rpc", "anvil_setStorageAt", "0x" + "1" * 40, "0x0", "0x1"])
+        self.assertEqual(result, 2)
+        cast_output.assert_not_called()
 
     def test_rpc_redaction(self):
         value = lk.redact_secrets("--rpc-url https://example.com/sensitive-token")
@@ -4640,7 +5057,12 @@ contract Pool {
 
         config={"wallets":{},"actor":None,"labels":{}}
 
-        with patch.object(lk, "discover_generic_lab_contract", return_value=(
+        with patch.object(lk, "_current_deployment_network_identity", return_value={
+            "reuse_permitted": True,
+            "network_session_id": "managed-test-session",
+            "chain_id": 31337,
+            "genesis_hash": "0x" + "55" * 32,
+        }), patch.object(lk, "discover_generic_lab_contract", return_value=(
             100,
             "Fallback",
             root / "src" / "Fallback.sol",
@@ -6495,6 +6917,7 @@ contract Pool {
             "stateMutability":"nonpayable",
         }]
         with patch.object(lk,"load_abi",return_value=abi), \
+             patch.object(lk,"_cast_rpc_network_identity",return_value={"identity_verified": True, "managed_session_verified": True, "execution_boundary": "MANAGED_LOCAL_EVM", "identity_fingerprint": "f" * 64, "chain_id": 31337, "genesis_hash": "0x" + "aa" * 32, "endpoint_fingerprint": "e" * 64, "managed_session_id": "unit-session"}), \
              patch.object(lk,"cast_output",return_value=(0,"ok","")) as cast:
             self.assertEqual(lk.run_cast(["send","sendTo","Bob","--from","0x3333333333333333333333333333333333333333","--yes","--rpc-url","http://127.0.0.1:0"],config),0)
         sent=cast.call_args.args[0]
@@ -6864,6 +7287,40 @@ contract Pool {
         self.assertEqual(value, "1ether")
         self.assertTrue(keep)
         self.assertEqual(repeat, 1)
+
+    def test_as_accepts_managed_session_actor_alias_without_wallet_profile(self):
+        address = "0x" + "12" * 20
+        config = {
+            "actor": "lab-deployer",
+            "wallets": {"lab-deployer": {"source": "anvil-default", "anvil_index": 0}},
+            "_active_network_session": {
+                "id": "session-alpha",
+                "name": "alpha",
+                "actors": {"lab-deployer": "0x" + "01" * 20, "anvil-1": address},
+            },
+        }
+        observed = {}
+
+        def dispatch(command, args, execution_config, from_batch=False):
+            observed["command"] = command
+            observed["args"] = args
+            observed["actor"] = execution_config.get("actor")
+            observed["ephemeral"] = execution_config.get("_ephemeral")
+            observed["address"] = lk.actor_address(execution_config)
+            return 0
+
+        with patch.object(lk, "dispatch_command", side_effect=dispatch), \
+             patch.object(lk, "save_config"):
+            result = lk.run_as(config, ["anvil-1", "status"])
+
+        self.assertEqual(result, 0)
+        self.assertEqual(observed, {
+            "command": "status", "args": [], "actor": "anvil-1",
+            "ephemeral": True, "address": address,
+        })
+        self.assertEqual(config["actor"], "lab-deployer")
+        self.assertNotIn("_ephemeral", config)
+        self.assertNotIn("anvil-1", config["wallets"])
 
     def test_as_restores_previous_actor(self):
         config = {
@@ -7409,6 +7866,131 @@ contract Pool {
             self.assertEqual(lk.run_brutalize(["--match-test", "testFoo"]), 0)
         self.assertEqual(run.call_args.args[0][:2], ["test", "--brutalize"])
 
+    def test_probe_expected_revert_is_a_passing_read_only_security_check(self):
+        config = {"target": "0x" + "11" * 20, "actor": "Mallory"}
+        captured = {}
+
+        def fake_run_foundry(_args):
+            print("[PASS] test_probe() (gas: 12345)")
+            print("ACTOR Mallory 0x" + "22" * 20)
+            print("TARGET_CALL_RESULT_REVERTED")
+            print("0xaa1d49a4" + "ab" * 32)
+            return 0
+
+        output = io.StringIO()
+        with patch.object(lk, "encode_target_call", return_value=("upgradeTo(address)", "12345678")), \
+             patch.object(lk, "resolve_lab_value", return_value=0), \
+             patch.object(lk, "_target_health_block", return_value=None), \
+             patch.object(lk, "actor_address", return_value="0x" + "22" * 20), \
+             patch.object(lk, "write_generated_test", side_effect=lambda _name, body: self._capture_generated_probe(captured, body)), \
+             patch.object(lk, "local_foundry_test_args", return_value=["forge", "test"]), \
+             patch.object(lk, "run_foundry", side_effect=fake_run_foundry), \
+             patch.object(lk, "_decode_contract_revert", return_value={"kind": "CUSTOM REVERT", "reason": "UUPSUnsupportedProxiableUUID(bytes32)"}), \
+             redirect_stdout(output):
+            code = lk.run_probe(config, ["upgradeTo", "0x" + "33" * 20, "--actor", "Mallory", "--expect-revert"])
+        self.assertEqual(code, 0)
+        self.assertIn('assertFalse(success, "expected target call to revert")', captured["body"])
+        rendered = output.getvalue()
+        self.assertIn("EXPECTED OUTCOME: PASSED", rendered)
+        self.assertIn("SECURITY INTERPRETATION: NOT ESTABLISHED", rendered)
+        self.assertIn("UUPSUnsupportedProxiableUUID(bytes32)", rendered)
+        self.assertIn("TRANSACTION: NOT BROADCAST", rendered)
+        self.assertIn("STATE: unchanged", rendered)
+        self.assertIn("Evidence: generated test retained", rendered)
+
+    def test_probe_decoded_ownable_denial_is_reported_as_access_control_evidence(self):
+        config = {"target": "0x" + "11" * 20, "actor": "Mallory"}
+        captured = {}
+
+        def fake_run_foundry(_args):
+            print("[PASS] test_probe() (gas: 12345)")
+            print("TARGET_CALL_RESULT_REVERTED")
+            print("0xaa1d49a4" + "ab" * 32)
+            return 0
+
+        output = io.StringIO()
+        with patch.object(lk, "encode_target_call", return_value=("upgradeTo(address)", "12345678")), \
+             patch.object(lk, "resolve_lab_value", return_value=0), \
+             patch.object(lk, "_target_health_block", return_value=None), \
+             patch.object(lk, "actor_address", return_value="0x" + "22" * 20), \
+             patch.object(lk, "write_generated_test", side_effect=lambda _name, body: self._capture_generated_probe(captured, body)), \
+             patch.object(lk, "local_foundry_test_args", return_value=["forge", "test"]), \
+             patch.object(lk, "run_foundry", side_effect=fake_run_foundry), \
+             patch.object(lk, "_decode_contract_revert", return_value={"kind": "CUSTOM REVERT", "reason": "OwnableUnauthorizedAccount(address)"}), \
+             redirect_stdout(output):
+            code = lk.run_probe(config, ["upgradeTo", "0x" + "33" * 20, "--actor", "Mallory", "--expect-revert"])
+        self.assertEqual(code, 0)
+        rendered = output.getvalue()
+        self.assertIn("SECURITY CHECK: PASSED", rendered)
+        self.assertIn("OwnableUnauthorizedAccount(address)", rendered)
+        self.assertIn("compare an authorized actor", rendered)
+
+    def test_probe_failed_expectation_is_not_misreported_as_pass_and_keeps_evidence(self):
+        config = {"target": "0x" + "11" * 20}
+        captured = {}
+
+        def fake_run_foundry(_args):
+            print("[FAIL: expected target call to revert] test_probe()")
+            return 1
+
+        output = io.StringIO()
+        with patch.object(lk, "encode_target_call", return_value=("upgradeTo(address)", "12345678")), \
+             patch.object(lk, "resolve_lab_value", return_value=0), \
+             patch.object(lk, "_target_health_block", return_value=None), \
+             patch.object(lk, "actor_address", return_value="0x" + "22" * 20), \
+             patch.object(lk, "write_generated_test", side_effect=lambda _name, body: self._capture_generated_probe(captured, body)), \
+             patch.object(lk, "local_foundry_test_args", return_value=["forge", "test"]), \
+             patch.object(lk, "run_foundry", side_effect=fake_run_foundry), \
+             patch.object(lk, "discard_generated_test", side_effect=AssertionError("expected evidence must be retained")), \
+             redirect_stdout(output):
+            code = lk.run_probe(config, ["upgradeTo", "0x" + "33" * 20, "--actor", "Mallory", "--expect-revert"])
+        self.assertNotEqual(code, 0)
+        rendered = output.getvalue()
+        self.assertIn("EXPECTED OUTCOME: FAILED", rendered)
+        self.assertIn("Evidence: generated test retained", rendered)
+
+    def test_probe_expected_success_adds_assertion(self):
+        config = {"target": "0x" + "11" * 20}
+        captured = {}
+        with patch.object(lk, "encode_target_call", return_value=("owner()", "12345678")), \
+             patch.object(lk, "resolve_lab_value", return_value=0), \
+             patch.object(lk, "_target_health_block", return_value=None), \
+             patch.object(lk, "configured_actor_addresses", return_value=[("Alice", "0x" + "22" * 20)]), \
+             patch.object(lk, "write_generated_test", side_effect=lambda _name, body: self._capture_generated_probe(captured, body)), \
+             patch.object(lk, "local_foundry_test_args", return_value=["forge", "test"]), \
+             patch.object(lk, "run_foundry", return_value=0):
+            code = lk.run_probe(config, ["owner", "--expect-success"])
+        self.assertEqual(code, 0)
+        self.assertIn('assertTrue(success, "expected target call to succeed")', captured["body"])
+
+    def test_probe_conflicting_expectations_are_rejected_before_test_generation(self):
+        output = io.StringIO()
+        with patch.object(lk, "write_generated_test", side_effect=AssertionError("must not write a test")), redirect_stdout(output), redirect_stderr(output):
+            code = lk.run_probe({}, ["withdraw", "--expect-revert", "--expect-success"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("choose one expectation", output.getvalue())
+
+    def test_probe_without_expectation_remains_non_asserting(self):
+        config = {"target": "0x" + "11" * 20}
+        captured = {}
+        with patch.object(lk, "encode_target_call", return_value=("ping()", "12345678")), \
+             patch.object(lk, "resolve_lab_value", return_value=0), \
+             patch.object(lk, "_target_health_block", return_value=None), \
+             patch.object(lk, "configured_actor_addresses", return_value=[("Alice", "0x" + "22" * 20)]), \
+             patch.object(lk, "write_generated_test", side_effect=lambda _name, body: self._capture_generated_probe(captured, body)), \
+             patch.object(lk, "local_foundry_test_args", return_value=["forge", "test"]), \
+             patch.object(lk, "run_foundry", return_value=0):
+            code = lk.run_probe(config, ["ping"])
+        self.assertEqual(code, 0)
+        self.assertIn("non-asserting", captured["body"])
+        self.assertNotIn("assertFalse(success", captured["body"])
+        self.assertNotIn("assertTrue(success", captured["body"])
+
+    @staticmethod
+    def _capture_generated_probe(captured, body):
+        captured["body"] = body
+        return "/tmp/lowkey-probe-test.t.sol"
+
     def test_probe_all_configured_actors(self):
         config={
             "target":"0x"+"3"*40,
@@ -7436,6 +8018,7 @@ contract Pool {
         config={"wallets":{},"actor":None,"rpc":"http://127.0.0.1:8545"}
         info={"url":"http://127.0.0.1:8545","client":"anvil/v1.8.3","accounts":[]}
         with patch.object(lk,"anvil_rpc_info",return_value=info), \
+             patch.object(lk,"_cast_rpc_network_identity",return_value={"managed_session_verified": True}), \
              patch.object(lk,"run_cast",return_value=lk.CommandResult("0x0",0)), \
              patch.object(lk,"save_config"):
             self.assertEqual(lk.run_impersonate(config,[address,"whale"]),0)
@@ -7451,7 +8034,8 @@ contract Pool {
             "actor":"whale",
             "wallets":{"whale":{"source":"anvil-impersonated","address":actor}},
         }
-        with patch.object(lk,"cast_output",return_value=(0,"ok","")) as cast_output:
+        with patch.object(lk,"_cast_rpc_network_identity",return_value={"identity_verified": True, "managed_session_verified": True, "execution_boundary": "MANAGED_LOCAL_EVM", "identity_fingerprint": "f" * 64, "chain_id": 31337, "genesis_hash": "0x" + "aa" * 32, "endpoint_fingerprint": "e" * 64, "managed_session_id": "unit-session"}), \
+             patch.object(lk,"cast_output",return_value=(0,"ok","")) as cast_output:
             self.assertEqual(lk.run_cast(["send","ping()","--yes","--rpc-url","http://127.0.0.1:0"],config),0)
         sent_args=cast_output.call_args.args[0]
         self.assertIn("--unlocked",sent_args)
@@ -7481,6 +8065,41 @@ contract Pool {
         self.assertEqual(config["target_contract"],"Impl")
         self.assertEqual(config["abi_paths"][target],str(path))
 
+
+    def test_proxy_implementation_abi_decodes_custom_revert_payload(self):
+        target = "0x" + "1" * 40
+        implementation = "0x" + "2" * 40
+        payload = "0xaa1d49a4" + "ab" * 32
+        artifact = {
+            "contractName": "FactoryImplementation",
+            "abi": [{
+                "type": "error",
+                "name": "UUPSUnsupportedProxiableUUID",
+                "inputs": [{"name": "slot", "type": "bytes32"}],
+            }],
+            "deployedBytecode": {"object": "0x60016000"},
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            path = pathlib.Path(temporary) / "FactoryImplementation.json"
+            path.write_text(json.dumps(artifact), encoding="utf-8")
+            config = {"target": target, "target_contract": None, "abi_paths": {}}
+            with patch.object(lk, "local_artifact_paths", return_value=[str(path)]), \
+                 patch.object(lk, "effective_rpc", return_value="http://127.0.0.1:8545"), \
+                 patch.object(lk, "discover_deployments", return_value=[]), \
+                 patch.object(lk, "cast_output", side_effect=[
+                     (0, implementation, ""),
+                     (0, "0x60016000", ""),
+                 ]), \
+                 patch.object(lk, "abi_selector", return_value="0xaa1d49a4"), \
+                 patch.object(lk, "decode_abi_input", return_value="slot: 0x" + "ab" * 32):
+                decoded = lk._decode_contract_revert(
+                    f'execution reverted, data: "{payload}"', config=config, target=target
+                )
+        self.assertEqual(decoded["kind"], "CUSTOM REVERT")
+        self.assertIn("UUPSUnsupportedProxiableUUID(bytes32)", decoded["reason"])
+        self.assertIn("slot: 0x" + "ab" * 32, decoded["reason"])
+        self.assertEqual(config["target_contract"], "FactoryImplementation")
+        self.assertEqual(config["abi_paths"][target], str(path))
 
     def test_storage_layout_inspection_uses_target_project_root(self):
         target = "0x" + "4" * 40
@@ -7518,11 +8137,70 @@ contract Pool {
         self.assertEqual(types, forge_layout["types"])
         self.assertEqual(run.call_args.kwargs["cwd"], str(root))
 
+    def test_verified_fork_stop_uses_pidfd_and_waits_for_original_process_exit(self):
+        identity = {
+            "pid": 1234,
+            "executable": "/usr/bin/anvil",
+            "start_ticks": "456",
+            "port": 8546,
+            "command_line_sha256": "a" * 64,
+        }
+        sent = []
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(lk, "_fork_process_identity", side_effect=[identity, identity, None]))
+            open_pidfd = stack.enter_context(patch.object(lk.os, "pidfd_open", return_value=77))
+            stack.enter_context(patch.object(
+                lk.signal, "pidfd_send_signal",
+                side_effect=lambda fd, sig: sent.append((fd, sig)),
+            ))
+            stack.enter_context(patch.object(lk.os, "close", side_effect=lambda fd: closed.append(fd)))
+            stopped = lk._signal_verified_fork_process(
+                {"pid": 1234, "process_identity": identity}, timeout_seconds=0
+            )
+        self.assertTrue(stopped)
+        open_pidfd.assert_called_once_with(1234, 0)
+        self.assertEqual(sent, [(77, lk.signal.SIGTERM)])
+        self.assertEqual(closed, [77])
+
+    def test_verified_fork_stop_refuses_pid_reuse_between_open_and_signal(self):
+        identity = {
+            "pid": 1234,
+            "executable": "/usr/bin/anvil",
+            "start_ticks": "456",
+            "port": 8546,
+            "command_line_sha256": "a" * 64,
+        }
+        replacement = {**identity, "start_ticks": "999"}
+        sent = []
+        closed = []
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(lk, "_fork_process_identity", side_effect=[identity, replacement]))
+            stack.enter_context(patch.object(lk.os, "pidfd_open", return_value=77))
+            stack.enter_context(patch.object(
+                lk.signal, "pidfd_send_signal",
+                side_effect=lambda fd, sig: sent.append((fd, sig)),
+            ))
+            stack.enter_context(patch.object(lk.os, "close", side_effect=lambda fd: closed.append(fd)))
+            with self.assertRaisesRegex(RuntimeError, "identity changed"):
+                lk._signal_verified_fork_process(
+                    {"pid": 1234, "process_identity": identity}
+                )
+        self.assertEqual(sent, [])
+        self.assertEqual(closed, [77])
+
     def test_fork_state_dump_and_load(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=os.path.join(tmp,"state.json")
             config={"rpc":"http://127.0.0.1:8545"}
-            with patch.object(lk,"anvil_rpc_info",return_value={"url":config["rpc"]}), \
+            network_identity = {
+                "identity_verified": True, "managed_session_verified": True,
+                "execution_boundary": "MANAGED_LOCAL_EVM", "chain_id": 31337,
+                "genesis_hash": "0x" + "11" * 32, "rpc_host": "127.0.0.1",
+            }
+            with patch.object(lk,"effective_rpc",return_value=config["rpc"]), \
+                 patch.object(lk,"_managed_fork_identity",return_value=(True,network_identity,None)), \
+                 patch.object(lk,"_record_operation_impact"), \
                  patch.object(lk,"rpc_json",side_effect=["0xabcdef",True]):
                 self.assertEqual(lk.run_fork_state(config,["dump",path]),0)
                 self.assertEqual(lk.run_fork_state(config,["load",path]),0)

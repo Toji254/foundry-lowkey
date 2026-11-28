@@ -31,11 +31,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
+LOWKEY_MODULE_DIR = Path(__file__).resolve().parent
+if str(LOWKEY_MODULE_DIR) not in sys.path:
+    sys.path.insert(0, str(LOWKEY_MODULE_DIR))
 try:
     import shared_context
     import capability_registry
+    import operation_safety
+    import audit_context as godmode_audit_context
 except ImportError:
-    from lowkey import shared_context, capability_registry
+    from lowkey import shared_context, capability_registry, operation_safety, audit_context as godmode_audit_context
+
+_ACTIVE_RPC_PROJECT_ROOT: Path | None = None
 
 try:
     from .arithmetic_review import scan_source as scan_unsigned_source, _mask_comments_and_strings
@@ -407,14 +414,14 @@ GODMODE_HELP_GUIDES = {
         ]
     },
     "target-coverage": {
-        "usage": "lk target-coverage SOURCE.sol [options]",
+        "usage": "lk target-coverage [SOURCE.sol] [options]",
         "when": "Use to verify that a generated test reaches the exact source lines involved in a suspected issue and enforce a minimum reachability threshold.",
         "variations": [
             "lk target-coverage src/Vault.sol --root . --start-line 40 --end-line 95 --min-percent 85",
             "Scope the run with --match-test 'test_reentrancy' or --match-path test/Vault.t.sol."
         ],
         "arguments": [
-            "SOURCE.sol — existing source file inside the project root."
+            "SOURCE.sol — optional existing source file inside the project root. If omitted, Lowkey auto-selects a sole in-scope source file or lists choices without running Forge."
         ],
         "options": [
             "--start-line N — first line included; default: 1.",
@@ -2987,6 +2994,51 @@ def rpc_url(v=None):
     if not url or urlparse(url).scheme not in {"http","https"}: raise ValueError("Pass --rpc-url or set FOUNDRY_ETH_RPC_URL/ETH_RPC_URL.")
     return url
 def rpc(url,method,params,timeout=20):
+    normalized_method = str(method or "").strip().casefold()
+    if normalized_method in {"eth_sendtransaction", "eth_sendrawtransaction"}:
+        raise RuntimeError(
+            f"Godmode direct RPC {method} is blocked because it bypasses Lowkey's transaction preview and intent-bound confirmation. Use lk send."
+        )
+    mutation_context = None
+    if operation_safety.is_state_changing_rpc_method(method):
+        project_root = _ACTIVE_RPC_PROJECT_ROOT or Path.cwd().resolve()
+        owned, identity, reason = operation_safety.require_managed_local_evm(project_root, url)
+        if not owned:
+            raise RuntimeError(
+                f"Godmode RPC mutation {method} blocked: {reason or 'managed project Anvil identity is unknown'}. No RPC request was sent."
+            )
+        impact_model = operation_safety.rpc_method_impact(method)
+        impact = operation_safety.classify_operation(
+            "cleanup-destructive" if impact_model["execution_mode"] == "DESTRUCTIVE_ACTION" else
+            "admin" if impact_model["execution_mode"] == "ADMINISTRATIVE_ACTION" else "local-chain-write",
+            rpc_url=url,
+            network=identity,
+            execution_boundary="MANAGED_LOCAL_EVM",
+            execution_mode=impact_model["execution_mode"],
+            impact_categories=impact_model["impact_categories"],
+            risk_attributes=impact_model["risk_attributes"],
+            irreversible="POTENTIALLY_IRREVERSIBLE" in impact_model["risk_attributes"],
+        )
+        mutation_context = {
+            "command": f"lk godmode RPC {method}",
+            "network_identity": identity,
+            **impact,
+        }
+        try:
+            godmode_audit_context.emit(
+                "operation-impact", project_root, tool="operation-safety", status="attempted",
+                summary=f"lk godmode RPC {method}",
+                data=mutation_context,
+            )
+        except Exception as error:
+            raise RuntimeError(
+                f"Godmode RPC mutation {method} blocked because the audit evidence journal could not record its attempted operation ({type(error).__name__}). No RPC request was sent."
+            ) from error
+    elif not operation_safety.is_read_only_rpc_method(method):
+        raise RuntimeError(
+            f"Godmode RPC method {method!r} is not allowlisted as read-only or registered as a managed-local mutation. Unknown effects are blocked."
+        )
+
     data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode()
     req=Request(
         url,
@@ -2997,9 +3049,52 @@ def rpc(url,method,params,timeout=20):
             "User-Agent":"LowkeyCast/1.0 (+https://github.com/Toji254/foundry-lowkey)",
         },
     )
-    with urlopen(req,timeout=timeout) as res: body=json.loads(res.read().decode())
-    if body.get("error"): raise RuntimeError(f"{method}: {body['error']}")
-    return body.get("result")
+    try:
+        with urlopen(req,timeout=timeout) as res:
+            body=json.loads(res.read().decode())
+        if not isinstance(body, dict):
+            raise RuntimeError(f"{method}: RPC returned a non-object response")
+        if body.get("error") is not None:
+            raise RuntimeError(f"{method}: {body['error']}")
+        if "result" not in body:
+            raise RuntimeError(f"{method}: RPC response omitted its result field")
+        result = body.get("result")
+    except Exception as error:
+        if mutation_context is not None:
+            try:
+                godmode_audit_context.emit(
+                    "operation-impact", _ACTIVE_RPC_PROJECT_ROOT or Path.cwd().resolve(),
+                    tool="operation-safety", status="failed",
+                    summary=f"lk godmode RPC {method}",
+                    data={
+                        "command": f"lk godmode RPC {method}",
+                        "error": f"{type(error).__name__}: {error}"[:400],
+                        "network_identity": mutation_context.get("network_identity"),
+                    },
+                )
+            except Exception:
+                pass
+        raise
+    if mutation_context is not None:
+        try:
+            godmode_audit_context.emit(
+                "operation-impact", _ACTIVE_RPC_PROJECT_ROOT or Path.cwd().resolve(),
+                tool="operation-safety", status="completed",
+                summary=f"lk godmode RPC {method}",
+                data={
+                    "command": f"lk godmode RPC {method}",
+                    "result_received": True,
+                    "result_is_null": result is None,
+                    "network_identity": mutation_context.get("network_identity"),
+                },
+            )
+        except Exception:
+            # The durable attempted event already records that the request may
+            # have changed local state. Do not falsely report the operation as
+            # unsent after the RPC returned.
+            pass
+    return result
+
 def addr(v):
     if not re.fullmatch(r"0x[0-9a-fA-F]{40}",v or ""): raise ValueError("Expected a 20-byte 0x-prefixed address.")
     return v.lower()
@@ -5825,7 +5920,7 @@ def mutation(args):
 
 def coverage(args):
     p = LowkeyArgumentParser(prog="lk target-coverage")
-    p.add_argument("source_file", help="Target source file, relative to --root.")
+    p.add_argument("source_file", nargs="?", help="Target source file, relative to --root. If omitted, Lowkey selects a sole source candidate or lists choices.")
     p.add_argument("--start-line", type=int, default=1)
     p.add_argument("--end-line", type=int)
     p.add_argument("--root", default=".")
@@ -5841,6 +5936,26 @@ def coverage(args):
         raise ValueError("--min-percent must be between 0 and 100.")
 
     root = root_path(ns.root)
+    if not ns.source_file:
+        inventory = _collect_source_inventory(root, include_tests=False)
+        candidates = _inventory_paths(inventory, include_tests=False)
+        if len(candidates) == 1:
+            ns.source_file = candidates[0].relative_to(root).as_posix()
+            print(f"Source auto-selected: {ns.source_file} (only in-scope first-party source file)")
+        elif candidates:
+            print("Choose the source file whose executable lines you want to measure:")
+            for candidate in candidates[:12]:
+                print("  " + candidate.relative_to(root).as_posix())
+            if len(candidates) > 12:
+                print(f"  ... and {len(candidates) - 12} more")
+            print("NEXT: lk target-coverage <source-file> --root " + str(root))
+            print("No coverage run was started; no project files or stale reports were changed.")
+            return 2
+        else:
+            print("No in-scope first-party Solidity/Vyper source files were found under --root.")
+            print("NEXT: check --root or pass a source file explicitly: lk target-coverage <source-file> --root <project>")
+            print("No coverage run was started.")
+            return 2
     source = (root / ns.source_file).resolve()
     if not source.is_relative_to(root) or not source.is_file():
         raise ValueError("Target source must be an existing file inside --root.")
@@ -8985,7 +9100,19 @@ def sandbox(args):
         shutil.rmtree(temporary, ignore_errors=True)
 
 def main(argv=None):
+    global _ACTIVE_RPC_PROJECT_ROOT
     a=list(sys.argv[1:] if argv is None else argv)
+    selected_root = Path.cwd().resolve()
+    for index, token in enumerate(a):
+        value = None
+        if token == "--root" and index + 1 < len(a):
+            value = a[index + 1]
+        elif str(token).startswith("--root="):
+            value = str(token).split("=", 1)[1]
+        if value:
+            selected_root = root_path(value)
+            break
+    _ACTIVE_RPC_PROJECT_ROOT = selected_root
     if not a or a[0] in HELP_FLAGS:
         print_command_catalog()
         return 0

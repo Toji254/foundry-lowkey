@@ -688,6 +688,28 @@ contract Engine is IOracle, Ownable {}
             self.assertEqual([p.relative_to(root).as_posix() for p in files], ["contracts/Oracle.vy"])
 
 
+    def test_legacy_source_walker_rejects_external_symlinks_and_deduplicates_internal_targets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            root = base / "project"
+            (root / "src").mkdir(parents=True)
+            (root / "shared").mkdir()
+            outside = base / "outside.sol"
+            outside.write_text("contract OutsideSecret {}\n", encoding="utf-8")
+            internal = root / "shared" / "Internal.sol"
+            internal.write_text("contract InternalSource {}\n", encoding="utf-8")
+            try:
+                (root / "src" / "ExternalAlias.sol").symlink_to(outside)
+                (root / "src" / "InternalAlias.sol").symlink_to(internal)
+                (root / "src" / "InternalAlias2.sol").symlink_to(internal)
+            except (NotImplementedError, OSError) as exc:
+                self.skipTest(f"symbolic links are unavailable: {exc}")
+
+            scanned = project_tools._walk_files(root, {".sol"})
+            self.assertNotIn(outside.resolve(), scanned)
+            self.assertEqual(scanned.count(internal.resolve()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
 

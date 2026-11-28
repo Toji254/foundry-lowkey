@@ -335,7 +335,7 @@ def _render_help(command: str | None = None) -> str:
             "related": ("lk build", "lk test", "lk hardhat doctor", "lk project"),
             "notes": [
                 "In a mixed Foundry/Hardhat repository, Foundry has cleaning precedence.",
-                "On Hardhat projects, Lowkey may prepare missing declared dependencies and create the initial lockfile before cleaning. It may also copy a required example config only when Git ignores the destination.",
+                "lk clean does not install dependencies, create lockfiles, or copy example configuration. If the project-local Hardhat binary is missing, run 'lk hardhat prepare' as a separate explicit action.",
                 "The native cleaner removes its generated artifacts/cache. Lowkey does not delete Solidity source files, package manifests, lockfiles, or existing local credentials/config.",
             ],
         },
@@ -1015,16 +1015,27 @@ def run_clean(argv: Sequence[str]) -> int:
     if not hardhat_scope:
         return forge_tools.main(["clean", *list(argv)])
 
-    root, info, binary, prepare_code = _ensure_hardhat_binary(
-        root, info, reason="clean"
+    forge_tools.record_operation_impact(
+        root,
+        "lk clean (Hardhat)",
+        "filesystem-write",
+        boundary="LOCAL_FILESYSTEM",
+        mode="LOCAL_STATE_CHANGE",
+        impacts=["FILESYSTEM_MUTATION"],
+        irreversible=False,
     )
-    if prepare_code != 0:
-        return prepare_code
-    assert binary is not None
 
-    readiness_code = prepare_readiness(root, binary)
-    if readiness_code != 0:
-        return readiness_code
+    # Cleaning is a destructive filesystem operation, not an implicit project
+    # preparation workflow. Never install dependencies, create lockfiles, or
+    # copy local configuration merely because the user asked to clean outputs.
+    binary = _local_hardhat(root)
+    if binary is None:
+        print(
+            "Hardhat clean blocked: the project-local Hardhat binary is missing. "
+            "Run `lk hardhat prepare` explicitly, review the dependency changes, then rerun `lk clean`.",
+            file=sys.stderr,
+        )
+        return 2
 
     env, error = _execution_environment(root)
     if error:

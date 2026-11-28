@@ -31,6 +31,13 @@ LOWKEY_MODULE_DIR = Path(__file__).resolve().parent
 if str(LOWKEY_MODULE_DIR) not in sys.path:
     sys.path.insert(0, str(LOWKEY_MODULE_DIR))
 from typing import Any, Iterable
+try:
+    import operation_safety
+    import audit_context as walkthrough_audit_context
+except ImportError:
+    from lowkey import operation_safety, audit_context as walkthrough_audit_context
+
+_ACTIVE_RPC_PROJECT_ROOT: Path | None = None
 
 
 RESET = "\033[0m"
@@ -199,18 +206,85 @@ def _paint(value: str, color: str, enabled: bool) -> str:
 
 
 def _rpc_call(url: str, method: str, params: list[Any] | None = None) -> Any:
+    mutation = operation_safety.is_state_changing_rpc_method(method)
+    mutation_context = None
+    if mutation:
+        project_root = _ACTIVE_RPC_PROJECT_ROOT or Path.cwd().resolve()
+        owned, identity, reason = operation_safety.require_managed_local_evm(project_root, url)
+        if not owned:
+            raise RuntimeError(
+                f"Walkthrough RPC mutation {method} blocked: {reason or 'managed Lowkey Anvil identity is unknown'}. "
+                "No state-changing RPC request was sent."
+            )
+        impact = operation_safety.rpc_method_impact(method)
+        mutation_context = {
+            "command": f"lk walkthrough RPC {method}",
+            **operation_safety.classify_operation(
+                "admin" if impact["execution_mode"] == "ADMINISTRATIVE_ACTION" else
+                "cleanup-destructive" if impact["execution_mode"] == "DESTRUCTIVE_ACTION" else "local-chain-write",
+                rpc_url=url, network=identity,
+                execution_boundary="MANAGED_LOCAL_EVM",
+                execution_mode=impact["execution_mode"],
+                impact_categories=impact["impact_categories"],
+                risk_attributes=impact["risk_attributes"],
+                irreversible="POTENTIALLY_IRREVERSIBLE" in impact["risk_attributes"],
+            ),
+        }
+        # The attempted event must be durable before the mutation is sent.
+        # A corrupt or unwritable audit journal aborts this operation.
+        walkthrough_audit_context.emit(
+            "operation-impact", project_root,
+            tool="operation-safety", status="attempted",
+            summary=f"lk walkthrough RPC {method}",
+            data=mutation_context,
+        )
+    elif not operation_safety.is_read_only_rpc_method(method):
+        raise RuntimeError(
+            f"Walkthrough RPC method {method!r} is not allowlisted as read-only or registered as a managed-local mutation. "
+            "Unknown effects are blocked; no RPC request was sent."
+        )
     payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or []}).encode()
+    result = None
+    error_detail = None
+    succeeded = False
     try:
         from urllib.request import Request, urlopen
 
         req = Request(url, data=payload, headers={"Content-Type": "application/json"})
         with urlopen(req, timeout=2) as response:
             data = json.loads(response.read().decode())
-        if isinstance(data, dict) and "error" in data:
-            return None
-        return data.get("result") if isinstance(data, dict) else None
-    except Exception:
-        return None
+        if not isinstance(data, dict):
+            error_detail = "RPC returned a non-object JSON response"
+        elif data.get("error") is not None:
+            error = data.get("error")
+            error_detail = str(error.get("message") or error) if isinstance(error, dict) else str(error)
+        elif "result" not in data:
+            error_detail = "RPC response did not contain a result field"
+        else:
+            result = data.get("result")
+            succeeded = True
+    except Exception as exc:
+        error_detail = f"{type(exc).__name__}: {exc}"[:300]
+
+    if mutation and mutation_context is not None:
+        project_root = _ACTIVE_RPC_PROJECT_ROOT or Path.cwd().resolve()
+        try:
+            walkthrough_audit_context.emit(
+                "operation-impact", project_root,
+                tool="operation-safety",
+                status="completed" if succeeded else "failed",
+                summary=f"lk walkthrough RPC {method}",
+                data={
+                    "command": f"lk walkthrough RPC {method}",
+                    "result_received": succeeded,
+                    "error": error_detail,
+                },
+            )
+        except Exception:
+            # The attempted event is already durable. A failure to append the
+            # outcome must not pretend the actual RPC request did not happen.
+            pass
+    return result if succeeded else None
 
 
 def _eip1967_implementation(rpc: str, address: str) -> str | None:
@@ -7944,6 +8018,16 @@ def _target_from_host(
                 if isinstance(info, dict)
                 else (host.effective_rpc(config) if hasattr(host, "effective_rpc") else config.get("rpc"))
             )
+            if rpc:
+                identity_resolver = getattr(host, "_cast_rpc_network_identity", None)
+                try:
+                    identity = identity_resolver(config, rpc) if callable(identity_resolver) else {}
+                except Exception as error:
+                    identity = {"managed_session_verified": False, "reason": f"{type(error).__name__}: {error}"}
+                if not isinstance(identity, dict) or identity.get("managed_session_verified") is not True:
+                    reason = str(identity.get("reason") or "the RPC is not a process-owned Lowkey Anvil session") if isinstance(identity, dict) else "managed network identity is unavailable"
+                    print("  Auto walkthrough blocked before build/deploy: " + reason, file=sys.stderr)
+                    return None, None
 
             system_ready = _system_has_live_core(config, rpc)
 
@@ -9005,7 +9089,9 @@ def run(config: dict[str, Any], args: list[str] | None = None, host: Any | None 
             )
         return 2
 
-    target,target_contract=_target_from_host(host,config,root,contract,auto)
+    global _ACTIVE_RPC_PROJECT_ROOT
+    _ACTIVE_RPC_PROJECT_ROOT = root.resolve()
+    target,target_contract=_target_from_host(host,config,root,contract,auto and not static)
     model=_find_model(models,contract,target_contract)
     if not model:
         print("Error: unable to choose an executable application contract.",file=sys.stderr); return 2
@@ -9022,7 +9108,7 @@ def run(config: dict[str, Any], args: list[str] | None = None, host: Any | None 
     target_is_live = bool(
         target and rpc_candidate and _runtime_code(rpc_candidate, target) not in {"", "0x"}
     )
-    if auto and actors and rpc_candidate and not target_is_live:
+    if auto and not static and actors and rpc_candidate and not target_is_live:
         deployed_target, deploy_reason = _deploy_generic_local_target(
             root, rpc_candidate, model, actors
         )
@@ -9077,6 +9163,23 @@ def run(config: dict[str, Any], args: list[str] | None = None, host: Any | None 
     rpc=host.effective_rpc(config) if host and hasattr(host,"effective_rpc") else config.get("rpc")
     if not rpc:
         print("Error: no RPC. Use an existing local Anvil or 'lk walkthrough --auto'.",file=sys.stderr); return 2
+    identity_resolver = getattr(host, "_cast_rpc_network_identity", None)
+    try:
+        identity = identity_resolver(config, rpc) if callable(identity_resolver) else {}
+    except Exception as error:
+        identity = {"managed_session_verified": False, "reason": f"{type(error).__name__}: {error}"}
+    if not isinstance(identity, dict) or identity.get("managed_session_verified") is not True:
+        reason = str(identity.get("reason") or "selected endpoint is not a process-owned Lowkey Anvil session") if isinstance(identity, dict) else "managed network identity is unavailable"
+        print("Error: live walkthrough blocked before RPC mutation: " + reason, file=sys.stderr)
+        return 2
+    if hasattr(host, "_record_operation_impact"):
+        host._record_operation_impact(
+            "lk walkthrough live execution", "local-chain-write",
+            boundary="MANAGED_LOCAL_EVM", mode="LOCAL_STATE_CHANGE",
+            impacts=["BLOCKCHAIN_STATE_MUTATION", "ASSET_MOVEMENT", "PERMISSION_CHANGE"],
+            risks=["PRIVILEGED", "POTENTIALLY_IRREVERSIBLE", "UNKNOWN_IMPACT"],
+            rpc_url=rpc, network=identity, irreversible=True,
+        )
     if not actors:
         print("Error: no local Anvil actors detected. Live walkthrough requires Anvil actors.",file=sys.stderr); return 2
     if not target:

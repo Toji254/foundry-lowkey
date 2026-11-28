@@ -3,6 +3,7 @@ import io
 import json
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest import mock
 from contextlib import redirect_stdout
@@ -2432,6 +2433,165 @@ LOWKEY_BREAK true
         )
         self.assertEqual(result.status, "BREAK")
         self.assertTrue(result.break_condition)
+
+
+    def test_break_engine_cast_rpc_requires_managed_project_anvil(self):
+        class Context:
+            def __init__(self, root):
+                self.root = root
+                self.events = []
+
+            def foundry_project_root(self):
+                return self.root
+
+            def emit(self, event, root, **kwargs):
+                self.events.append((event, kwargs))
+
+        class Host:
+            def __init__(self, root):
+                self.audit_context = Context(root)
+
+            def tool_path(self, name):
+                return name
+
+        with tempfile.TemporaryDirectory() as raw:
+            host = Host(raw)
+            with mock.patch.object(
+                break_engine.operation_safety, "require_managed_local_evm",
+                return_value=(False, {}, "not a managed session"),
+            ), mock.patch.object(break_engine.subprocess, "run") as run:
+                with self.assertRaisesRegex(RuntimeError, "No transaction or RPC request was sent"):
+                    break_engine._cast_exec(host, ["rpc", "evm_snapshot"], "http://127.0.0.1:8545")
+            run.assert_not_called()
+            self.assertEqual(host.audit_context.events, [])
+
+    def test_break_engine_cast_rpc_records_attempt_and_outcome(self):
+        class Context:
+            def __init__(self, root):
+                self.root = root
+                self.events = []
+
+            def foundry_project_root(self):
+                return self.root
+
+            def emit(self, event, root, **kwargs):
+                self.events.append((event, kwargs))
+
+        class Host:
+            def __init__(self, root):
+                self.audit_context = Context(root)
+
+            def tool_path(self, name):
+                return name
+
+        identity = {"managed_session_id": "test-session", "chain_id": 31337}
+        with tempfile.TemporaryDirectory() as raw:
+            host = Host(raw)
+            completed = break_engine.subprocess.CompletedProcess(["cast"], 0, "0x1\n", "")
+            with mock.patch.object(
+                break_engine.operation_safety, "require_managed_local_evm",
+                return_value=(True, identity, None),
+            ), mock.patch.object(
+                break_engine.subprocess, "run", return_value=completed,
+            ) as run:
+                result = break_engine._cast_exec(host, ["rpc", "evm_snapshot"], "http://127.0.0.1:8545")
+            self.assertEqual(result.returncode, 0)
+            run.assert_called_once()
+            self.assertEqual(
+                [kwargs["status"] for _, kwargs in host.audit_context.events],
+                ["attempted", "completed"],
+            )
+
+    def test_break_engine_cast_send_is_managed_local_and_journaled(self):
+        class Context:
+            def __init__(self, root):
+                self.root = root
+                self.events = []
+
+            def foundry_project_root(self):
+                return self.root
+
+            def emit(self, event, root, **kwargs):
+                self.events.append((event, kwargs))
+
+        class Host:
+            def __init__(self, root):
+                self.audit_context = Context(root)
+
+            def tool_path(self, name):
+                return name
+
+        target = "0x" + "1" * 40
+        actor = "0x" + "2" * 40
+        identity = {"managed_session_id": "test-session", "chain_id": 31337}
+        with tempfile.TemporaryDirectory() as raw:
+            host = Host(raw)
+            completed = break_engine.subprocess.CompletedProcess(["cast"], 0, "0xabc", "")
+            with mock.patch.object(
+                break_engine.operation_safety, "require_managed_local_evm",
+                return_value=(True, identity, None),
+            ), mock.patch.object(
+                break_engine.subprocess, "run", return_value=completed,
+            ) as run:
+                result = break_engine._cast_exec(
+                    host,
+                    ["send", target, "--data", "0x1234", "--unlocked", "--from", actor, "--value", "0"],
+                    "http://127.0.0.1:8545",
+                )
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(
+                [kwargs["status"] for _, kwargs in host.audit_context.events],
+                ["attempted", "completed"],
+            )
+            payload = host.audit_context.events[0][1]["data"]
+            self.assertEqual(payload["target"], target)
+            self.assertEqual(payload["actor"], actor)
+            self.assertEqual(len(payload["calldata_sha256"]), 64)
+            run.assert_called_once()
+
+    def test_break_engine_cast_send_journal_failure_blocks_subprocess(self):
+        class Context:
+            def foundry_project_root(self):
+                return pathlib.Path(temp)
+
+            def emit(self, *_args, **_kwargs):
+                raise RuntimeError("journal unavailable")
+
+        class Host:
+            audit_context = Context()
+
+            def tool_path(self, name):
+                return name
+
+        with tempfile.TemporaryDirectory() as temp:
+            with mock.patch.object(
+                break_engine.operation_safety, "require_managed_local_evm",
+                return_value=(True, {"managed_session_id": "test"}, None),
+            ), mock.patch.object(break_engine.subprocess, "run") as run:
+                with self.assertRaisesRegex(RuntimeError, "journal unavailable"):
+                    break_engine._cast_exec(
+                        Host(),
+                        ["send", "0x" + "1" * 40, "--data", "0x1234", "--unlocked",
+                         "--from", "0x" + "2" * 40, "--value", "0"],
+                        "http://127.0.0.1:8545",
+                    )
+            run.assert_not_called()
+
+    def test_break_engine_cast_rejects_unapproved_rpc_method(self):
+        class Context:
+            def foundry_project_root(self):
+                return pathlib.Path("/tmp")
+
+        class Host:
+            audit_context = Context()
+
+            def tool_path(self, name):
+                return name
+
+        with mock.patch.object(break_engine.subprocess, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "not an approved local simulation operation"):
+                break_engine._cast_exec(Host(), ["rpc", "vendor_mutate"], "http://127.0.0.1:8545")
+        run.assert_not_called()
 
 
 class ProxyAdminBreakAdapterTests(unittest.TestCase):

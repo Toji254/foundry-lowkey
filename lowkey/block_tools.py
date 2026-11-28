@@ -94,7 +94,11 @@ def resolve_rpc(explicit_url: str | None = None) -> str:
 
 
 def rpc_request(rpc_url: str, method: str, params: list[Any]) -> Any:
-    """Perform one bounded JSON-RPC request without exposing endpoint secrets."""
+    """Perform the module's single allowlisted read-only block RPC."""
+    if str(method or "").strip().casefold() != "eth_getblockbynumber":
+        raise BlockLookupError(
+            f"RPC method {method!r} is not allowlisted for block inspection; no request was sent."
+        )
     body = json.dumps({
         "jsonrpc": "2.0",
         "id": 1,

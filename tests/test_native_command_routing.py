@@ -128,7 +128,11 @@ class LauncherRoutingTests(unittest.TestCase):
         )
         self.assertIn('if [[ "${1:-}" == "flow" && "${2:-}" == "eth" ]]', launcher)
         self.assertIn('eth_flow.py" "$@"', launcher)
-        self.assertIn("lk flow eth --h", launcher)
+        root_help = (Path(__file__).resolve().parents[1] / "lowkey" / "lk.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("lk flow eth", root_help)
+        self.assertNotIn("LOWKEY_SOURCE_HELP", launcher)
 
     def test_block_state_diff_route_uses_shared_command_wrapper(self):
         launcher = (Path(__file__).resolve().parents[1] / "bin" / "lk").read_text(

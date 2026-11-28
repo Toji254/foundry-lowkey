@@ -55,6 +55,16 @@ def test_stopping_fixture_restores_only_verified_active_network(monkeypatch, tmp
                 "process_owned": True, "status": "running",
             }]
 
+        def get_by_id(self, session_id):
+            assert session_id == "fixture-id"
+            return {
+                "id": session_id, "name": "fixture-context",
+                "rpc": "http://127.0.0.1:8550", "chain_id": 31337,
+                "genesis_hash": "0x" + "1" * 64, "process_owned": True,
+                "status": "running", "rpc_healthy": True,
+                "identity_block_matches": True,
+            }
+
         def stop_session(self, session_id):
             assert session_id == "fixture-id"
             return {"id": session_id, "name": "fixture-context", "status": "stopped"}
@@ -68,6 +78,15 @@ def test_stopping_fixture_restores_only_verified_active_network(monkeypatch, tmp
     manager = FakeManager()
     monkeypatch.setattr(lk, "_project_network_manager", lambda _root: manager)
     monkeypatch.setattr(lk, "read_project_anvil_state", lambda _root: manager.state)
+    monkeypatch.setattr(
+        lk.operation_safety,
+        "require_managed_local_evm",
+        lambda _root, _rpc: (True, {
+            "identity_verified": True, "managed_session_verified": True,
+            "execution_boundary": "MANAGED_LOCAL_EVM", "chain_id": 31337,
+            "genesis_hash": "0x" + "1" * 64, "rpc_host": "127.0.0.1",
+        }, None),
+    )
     monkeypatch.setattr("builtins.print", lambda *args, **kwargs: None)
 
     assert lk.stop_project_anvil(tmp_path) == 0
@@ -93,6 +112,16 @@ def test_stopping_fixture_does_not_resurrect_unverified_legacy_pid(monkeypatch, 
         def list(self):
             return []
 
+        def get_by_id(self, session_id):
+            assert session_id == "fixture-id"
+            return {
+                "id": session_id, "name": "fixture-context",
+                "rpc": "http://127.0.0.1:8550", "chain_id": 31337,
+                "genesis_hash": "0x" + "1" * 64, "process_owned": True,
+                "status": "running", "rpc_healthy": True,
+                "identity_block_matches": True,
+            }
+
         def stop_session(self, session_id):
             return {"id": session_id, "name": "fixture-context", "status": "stopped"}
 
@@ -105,6 +134,15 @@ def test_stopping_fixture_does_not_resurrect_unverified_legacy_pid(monkeypatch, 
     manager = FakeManager()
     monkeypatch.setattr(lk, "_project_network_manager", lambda _root: manager)
     monkeypatch.setattr(lk, "read_project_anvil_state", lambda _root: manager.state)
+    monkeypatch.setattr(
+        lk.operation_safety,
+        "require_managed_local_evm",
+        lambda _root, _rpc: (True, {
+            "identity_verified": True, "managed_session_verified": True,
+            "execution_boundary": "MANAGED_LOCAL_EVM", "chain_id": 31337,
+            "genesis_hash": "0x" + "1" * 64, "rpc_host": "127.0.0.1",
+        }, None),
+    )
     monkeypatch.setattr("builtins.print", lambda *args, **kwargs: None)
 
     assert lk.stop_project_anvil(tmp_path) == 0

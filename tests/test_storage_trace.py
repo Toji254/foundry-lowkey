@@ -64,6 +64,57 @@ class StorageTraceTests(unittest.TestCase):
         self.assertTrue(report["supported"], report)
         self.assertEqual(report["frame_storage"]["1"][0]["account"], A)
 
+    def test_records_code_and_storage_addresses_and_unique_program_counters(self):
+        trace = {
+            "type": "CALL", "from": A, "to": A,
+            "calls": [{
+                "type": "DELEGATECALL", "from": A, "to": C,
+                "calls": [],
+            }],
+        }
+        logs = [
+            {"depth": 1, "pc": 0, "op": "PUSH1", "stack": []},
+            {"depth": 1, "pc": 2, "op": "DELEGATECALL", "stack": call_stack(C)},
+            {"depth": 2, "pc": 0, "op": "SLOAD", "stack": [SLOT_A]},
+            {"depth": 2, "pc": 1, "op": "STOP", "stack": []},
+            {"depth": 1, "pc": 3, "op": "STOP", "stack": []},
+        ]
+        report = normalize_struct_logs(trace, logs)
+        self.assertTrue(report["supported"], report)
+        self.assertTrue(report["source_mapping_supported"], report)
+        root = report["frame_execution"]["0"]
+        implementation = report["frame_execution"]["1"]
+        self.assertEqual(root["code_address"], A)
+        self.assertEqual(root["storage_address"], A)
+        self.assertEqual(root["program_counters"], [0, 2, 3])
+        self.assertEqual(implementation["code_address"], C)
+        self.assertEqual(implementation["storage_address"], A)
+        self.assertEqual(implementation["program_counters"], [0, 1])
+
+    def test_missing_or_unmatched_program_counter_evidence_never_claims_source_support(self):
+        trace = {
+            "type": "CALL", "from": A, "to": A,
+            "calls": [{"type": "CALL", "from": A, "to": B, "calls": []}],
+        }
+        missing_pc = normalize_struct_logs(
+            trace,
+            [
+                {"depth": 1, "pc": 0, "op": "CALL", "stack": call_stack(B)},
+                {"depth": 2, "op": "STOP", "stack": []},
+                {"depth": 1, "pc": 1, "op": "STOP", "stack": []},
+            ],
+        )
+        self.assertFalse(missing_pc["source_mapping_supported"])
+        self.assertEqual(missing_pc["program_counter_issues"], 1)
+
+        incomplete_tree = normalize_struct_logs(
+            {"type": "CALL", "from": A, "to": A, "calls": [
+                {"type": "CALL", "from": A, "to": B, "calls": []}
+            ]},
+            [{"depth": 1, "pc": 0, "op": "STOP", "stack": []}],
+        )
+        self.assertFalse(incomplete_tree["source_mapping_supported"])
+
     def test_unmatched_storage_frame_fails_closed(self):
         trace = {"type": "CALL", "from": A, "to": A, "calls": []}
         logs = [

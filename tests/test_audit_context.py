@@ -176,6 +176,96 @@ class AuditContextTests(unittest.TestCase):
             self.assertIn("signal-status", events)
 
 
+    def test_new_events_have_verified_sequence_and_hash_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "foundry.toml").write_text("[profile.default]\n", encoding="utf-8")
+            audit_context.emit("first", root, tool="test")
+            audit_context.emit("second", root, tool="test")
+            integrity = audit_context.inspect_event_journal(root, include_records=True)
+            self.assertEqual(integrity["status"], "VALID_HASH_CHAIN")
+            self.assertEqual(integrity["record_count"], 2)
+            self.assertEqual([item["sequence"] for item in integrity["records"]], [1, 2])
+            self.assertEqual(integrity["records"][1]["previous_hash"], integrity["records"][0]["event_hash"])
+            self.assertEqual(len(integrity["last_hash"]), 64)
+
+    def test_legacy_event_prefix_is_preserved_and_anchored_by_new_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "foundry.toml").write_text("[profile.default]\n", encoding="utf-8")
+            events = audit_context.events_path(root)
+            events.parent.mkdir(parents=True)
+            legacy = '{"timestamp":"2026-01-01T00:00:00+00:00","tool":"old","type":"legacy","status":"completed"}\n'
+            events.write_text(legacy, encoding="utf-8")
+            before = events.read_bytes()
+            self.assertEqual(audit_context.inspect_event_journal(root)["status"], "LEGACY_UNVERIFIED")
+            audit_context.emit("after-legacy", root, tool="test")
+            self.assertTrue(events.read_bytes().startswith(before))
+            integrity = audit_context.inspect_event_journal(root, include_records=True)
+            self.assertEqual(integrity["status"], "VALID_HASH_CHAIN")
+            self.assertEqual(integrity["legacy_records"], 1)
+            self.assertEqual(integrity["records"][1]["sequence"], 2)
+
+    def test_corrupt_event_line_is_visible_and_blocks_new_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "foundry.toml").write_text("[profile.default]\n", encoding="utf-8")
+            audit_context.emit("good-event", root)
+            path = audit_context.events_path(root)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write('{broken-json\n')
+            original = path.read_bytes()
+            integrity = audit_context.inspect_event_journal(root)
+            self.assertEqual(integrity["status"], "CORRUPT")
+            visible = audit_context.read_events(root)
+            self.assertTrue(any(item.get("type") == "audit-journal-integrity-warning" for item in visible))
+            with self.assertRaisesRegex(audit_context.AuditStateIntegrityError, "integrity check failed"):
+                audit_context.emit("must-not-append", root)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_corrupt_context_is_not_overwritten_by_default_context_save(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "foundry.toml").write_text("[profile.default]\n", encoding="utf-8")
+            path = audit_context.context_path(root)
+            path.parent.mkdir(parents=True)
+            path.write_text('{bad-json', encoding="utf-8")
+            original = path.read_bytes()
+            loaded = audit_context.load(root)
+            self.assertEqual(loaded["_recovery"]["status"], "CORRUPT")
+            self.assertTrue(loaded["_recovery"]["writes_blocked"])
+            with self.assertRaisesRegex(audit_context.AuditStateIntegrityError, "original file was preserved"):
+                audit_context.save(loaded, root)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_foreign_project_context_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "current"
+            root.mkdir()
+            (root / "foundry.toml").write_text("[profile.default]\n", encoding="utf-8")
+            path = audit_context.context_path(root)
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"project": {"root": str(root.parent / "other")}, "signals": []}), encoding="utf-8")
+            original = path.read_bytes()
+            loaded = audit_context.load(root)
+            self.assertEqual(loaded["_recovery"]["status"], "FOREIGN_PROJECT_CONTEXT")
+            with self.assertRaises(audit_context.AuditStateIntegrityError):
+                audit_context.save(loaded, root)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_evidence_writes_are_blocked_if_event_journal_is_corrupt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "foundry.toml").write_text("[profile.default]\n", encoding="utf-8")
+            audit_context.emit("valid", root)
+            events = audit_context.events_path(root)
+            with events.open("a", encoding="utf-8") as handle:
+                handle.write('not-json\n')
+            context_path = audit_context.context_path(root)
+            with self.assertRaises(audit_context.AuditStateIntegrityError):
+                audit_context.add_signal({"tool": "test", "title": "would be lost"}, root)
+            self.assertFalse(context_path.exists())
+
     def test_emit_creates_append_only_events(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

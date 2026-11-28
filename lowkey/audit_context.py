@@ -26,6 +26,130 @@ SCHEMA_VERSION = 1
 AUDIT_DIR_NAME = ".audit"
 CONTEXT_FILE_NAME = "context.json"
 EVENTS_FILE_NAME = "events.jsonl"
+_ZERO_EVENT_HASH = "0" * 64
+
+
+class AuditStateIntegrityError(RuntimeError):
+    """Raised when saving would overwrite or append beyond damaged audit evidence."""
+
+
+def _canonical_json(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+
+
+def _event_hash(record: dict[str, Any]) -> str:
+    payload = dict(record)
+    payload.pop("event_hash", None)
+    return hashlib.sha256(_canonical_json(payload)).hexdigest()
+
+
+def _inspect_context_file(root: Path) -> dict[str, Any]:
+    path = root / AUDIT_DIR_NAME / CONTEXT_FILE_NAME
+    if not path.exists():
+        return {"status": "MISSING", "path": str(path), "data": None}
+    try:
+        raw = path.read_bytes()
+    except OSError as error:
+        return {"status": "UNREADABLE", "path": str(path), "error": str(error), "data": None}
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        return {
+            "status": "CORRUPT", "path": str(path), "sha256": digest,
+            "error": f"{type(error).__name__}: {error}", "data": None,
+        }
+    if not isinstance(data, dict):
+        return {"status": "CORRUPT", "path": str(path), "sha256": digest, "error": "top-level JSON value is not an object", "data": None}
+    project = data.get("project") if isinstance(data.get("project"), dict) else {}
+    stored_root = project.get("root")
+    if stored_root:
+        try:
+            if Path(str(stored_root)).expanduser().resolve() != root.resolve():
+                return {
+                    "status": "FOREIGN_PROJECT_CONTEXT", "path": str(path), "sha256": digest,
+                    "stored_project_root": str(stored_root), "data": None,
+                }
+        except (OSError, RuntimeError, ValueError):
+            return {"status": "CORRUPT", "path": str(path), "sha256": digest, "error": "stored project root is invalid", "data": None}
+    return {"status": "VALID", "path": str(path), "sha256": digest, "data": data}
+
+
+def inspect_event_journal(root: Path | None = None, *, include_records: bool = False) -> dict[str, Any]:
+    """Validate JSONL syntax and the append-only hash chain without repairing it.
+
+    Pre-existing unchained records are retained as a legacy prefix and anchored
+    by their exact line bytes. New records carry sequence, previous_hash and
+    event_hash. No corrupt line is silently removed or rewritten.
+    """
+    project_root = foundry_project_root(root)
+    if not _is_audit_project(project_root):
+        return {"status": "NOT_APPLICABLE", "record_count": 0, "errors": []}
+    path = events_path(project_root)
+    if not path.exists():
+        return {"status": "EMPTY", "path": str(path), "record_count": 0, "legacy_records": 0, "last_sequence": 0, "last_hash": _ZERO_EVENT_HASH, "errors": [], "records": [] if include_records else None}
+    try:
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return {"status": "CORRUPT", "path": str(path), "record_count": 0, "errors": [{"line": None, "error": f"journal unreadable: {type(error).__name__}: {error}"}], "records": [] if include_records else None}
+
+    previous_hash = _ZERO_EVENT_HASH
+    sequence = 0
+    legacy_records = 0
+    chained_started = False
+    errors = []
+    records = []
+    for line_number, raw_line in enumerate(text.splitlines(), 1):
+        if not raw_line.strip():
+            errors.append({"line": line_number, "error": "blank journal line"})
+            continue
+        try:
+            record = json.loads(raw_line)
+        except json.JSONDecodeError as error:
+            errors.append({"line": line_number, "error": f"invalid JSON: {error.msg}"})
+            continue
+        if not isinstance(record, dict) or not isinstance(record.get("type"), str):
+            errors.append({"line": line_number, "error": "journal record must be an object with a string type"})
+            continue
+        sequence += 1
+        has_sequence = "sequence" in record
+        has_hash = "event_hash" in record
+        if has_sequence or has_hash:
+            chained_started = True
+            if not (has_sequence and has_hash and "previous_hash" in record):
+                errors.append({"line": line_number, "error": "incomplete hash-chain metadata"})
+            else:
+                try:
+                    actual_sequence = int(record.get("sequence"))
+                except (TypeError, ValueError):
+                    actual_sequence = -1
+                if actual_sequence != sequence:
+                    errors.append({"line": line_number, "error": f"sequence mismatch: expected {sequence}, found {record.get('sequence')}"})
+                if str(record.get("previous_hash") or "").lower() != previous_hash:
+                    errors.append({"line": line_number, "error": "previous_hash does not match the preceding record"})
+                expected_hash = _event_hash(record)
+                if str(record.get("event_hash") or "").lower() != expected_hash:
+                    errors.append({"line": line_number, "error": "event_hash mismatch"})
+                previous_hash = str(record.get("event_hash") or "").lower()
+        else:
+            if chained_started:
+                errors.append({"line": line_number, "error": "legacy unchained record appears after the hash chain started"})
+            legacy_records += 1
+            previous_hash = hashlib.sha256(raw_line.encode("utf-8")).hexdigest()
+        if include_records:
+            records.append(record)
+    return {
+        "status": "CORRUPT" if errors else "VALID_HASH_CHAIN" if chained_started else "LEGACY_UNVERIFIED" if legacy_records else "EMPTY",
+        "path": str(path),
+        "record_count": sequence,
+        "legacy_records": legacy_records,
+        "last_sequence": sequence,
+        "last_hash": previous_hash,
+        "errors": errors,
+        "records": records if include_records else None,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+    }
 
 
 def source_link(
@@ -218,34 +342,13 @@ def _default_context(root: Path) -> dict[str, Any]:
 
 def load(root: Path | None = None) -> dict[str, Any]:
     project_root = foundry_project_root(root)
-    # A .audit directory left behind in Lowkey's own source checkout (or some
-    # unrelated directory) must not resurrect another project's audit signals.
     if not _is_audit_project(project_root):
         return _default_context(project_root)
 
-    path = context_path(project_root)
-    if not path.exists():
-        return _default_context(project_root)
-
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        data = {}
-
-    # Audit state is project-owned. A copied or stale .audit/context.json from
-    # another repository must not carry signals, targets, or evidence into the
-    # current project merely because the directory was reused.
-    stored_project = data.get("project") if isinstance(data, dict) else None
-    stored_root = stored_project.get("root") if isinstance(stored_project, dict) else None
-    if stored_root:
-        try:
-            if Path(str(stored_root)).expanduser().resolve() != project_root.resolve():
-                return _default_context(project_root)
-        except OSError:
-            return _default_context(project_root)
-
+    inspection = _inspect_context_file(project_root)
     context = _default_context(project_root)
-    if isinstance(data, dict):
+    if inspection.get("status") == "VALID" and isinstance(inspection.get("data"), dict):
+        data = inspection["data"]
         for key, value in data.items():
             if key in context and isinstance(value, dict) and isinstance(context[key], dict):
                 context[key].update(value)
@@ -254,17 +357,46 @@ def load(root: Path | None = None) -> dict[str, Any]:
     context["project"]["root"] = str(project_root)
     context["project"]["name"] = project_root.name
     context["schema_version"] = SCHEMA_VERSION
+
+    journal = inspect_event_journal(project_root)
+    integrity_status = inspection.get("status")
+    if integrity_status == "MISSING":
+        integrity_status = "NEW_CONTEXT"
+    if journal.get("status") == "CORRUPT":
+        integrity_status = "CORRUPT_EVENT_JOURNAL"
+    context["_recovery"] = {
+        "status": integrity_status,
+        "context": {key: value for key, value in inspection.items() if key != "data"},
+        "journal": {key: value for key, value in journal.items() if key != "records"},
+        "writes_blocked": integrity_status in {"CORRUPT", "UNREADABLE", "FOREIGN_PROJECT_CONTEXT", "CORRUPT_EVENT_JOURNAL"},
+    }
     return context
 
 
 def save(data: dict[str, Any], root: Path | None = None) -> Path:
     project_root = foundry_project_root(root)
     path = context_path(project_root)
-    # Audit state is owned only by real user projects. Calls made while running
-    # Lowkey from its own source checkout must not create or mutate .audit.
     if not _is_audit_project(project_root):
         return path
+
+    inspection = _inspect_context_file(project_root)
+    if inspection.get("status") in {"CORRUPT", "UNREADABLE", "FOREIGN_PROJECT_CONTEXT"}:
+        raise AuditStateIntegrityError(
+            f"Audit context was not changed: {inspection.get('status')} at {path}. "
+            "The original file was preserved. Inspect or explicitly recover it before writing new evidence."
+        )
+    journal = inspect_event_journal(project_root)
+    if journal.get("status") == "CORRUPT":
+        raise AuditStateIntegrityError(
+            f"Audit context was not changed: event journal integrity failed at {journal.get('path')}. "
+            "The original journal and context were preserved; no new audit evidence was appended."
+        )
+    if isinstance(data.get("_recovery"), dict) and data["_recovery"].get("writes_blocked"):
+        raise AuditStateIntegrityError(
+            "Audit state is marked as damaged or owned by another project; writes remain blocked until explicit recovery."
+        )
     data = dict(data)
+    data.pop("_recovery", None)
     data["schema_version"] = SCHEMA_VERSION
     data.setdefault("project", {})
     data["project"]["root"] = str(project_root)
@@ -272,12 +404,21 @@ def save(data: dict[str, Any], root: Path | None = None) -> Path:
     data["updated_at"] = _now()
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Multiple Lowkey processes may run against the same project (CI smoke checks,
-    # shell process substitutions, parallel tooling). A shared fixed temp filename
-    # creates a race where one writer can replace another writer's temp file.
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    payload = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    with tmp.open("w", encoding="utf-8") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
     tmp.replace(path)
+    try:
+        directory_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except OSError:
+        pass
     return path
 
 
@@ -302,6 +443,7 @@ def emit(
     status: str = "completed",
     summary: str | None = None,
     data: dict[str, Any] | None = None,
+    session_id: str | None = None,
 ) -> None:
     record = {
         "timestamp": _now(),
@@ -313,48 +455,74 @@ def emit(
         record["summary"] = summary
     if data:
         record["data"] = data
-
     project_root = foundry_project_root(root)
     if not _is_audit_project(project_root):
         return
+    journal = inspect_event_journal(project_root)
+    if journal.get("status") == "CORRUPT":
+        raise AuditStateIntegrityError(
+            f"Event journal append refused: integrity check failed at {journal.get('path')}. "
+            "Existing evidence was preserved."
+        )
+    if session_id:
+        record["session_id"] = str(session_id)
+    record["sequence"] = int(journal.get("last_sequence") or 0) + 1
+    record["previous_hash"] = str(journal.get("last_hash") or _ZERO_EVENT_HASH)
+    record["event_hash"] = _event_hash(record)
     path = events_path(project_root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, sort_keys=True) + "\n")
+    payload = (_canonical_json(record) + b"\n")
+    with path.open("ab") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def read_events(root: Path | None = None, *, limit: int = 100) -> list[dict[str, Any]]:
-    """Read the newest structured events for this project, preserving order."""
+    """Read recent journal entries and retain a visible marker for corrupt lines."""
     try:
         count = min(500, int(limit))
     except (TypeError, ValueError):
         return []
     if count <= 0:
         return []
-
     project_root = foundry_project_root(root)
     if not _is_audit_project(project_root):
         return []
-    path = events_path(project_root)
-    if not path.is_file():
-        return []
+    inspection = inspect_event_journal(project_root, include_records=True)
+    records = list(inspection.get("records") or [])
+    if inspection.get("status") == "CORRUPT":
+        records.extend({
+            "timestamp": None,
+            "tool": "audit-context",
+            "type": "audit-journal-integrity-warning",
+            "status": "corrupt",
+            "line": item.get("line"),
+            "reason": item.get("error"),
+            "journal_path": inspection.get("path"),
+        } for item in inspection.get("errors") or [])
+    return records[-count:]
 
-    lines: deque[str] = deque(maxlen=count)
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            lines.extend(handle)
-    except OSError:
-        return []
 
-    records: list[dict[str, Any]] = []
-    for raw in lines:
-        try:
-            record = json.loads(raw)
-        except json.JSONDecodeError:
+def session_state(root: Path | None = None) -> dict[str, Any] | None:
+    """Reconstruct the latest audit-session state from the append-only journal."""
+    inspection = inspect_event_journal(root, include_records=True)
+    if inspection.get("status") == "CORRUPT":
+        raise AuditStateIntegrityError("Cannot recover the audit session because the event journal is corrupt.")
+    session = None
+    for event in inspection.get("records") or []:
+        if event.get("type") not in {"audit-session-started", "audit-session-resumed", "audit-session-ended"}:
             continue
-        if isinstance(record, dict) and isinstance(record.get("type"), str):
-            records.append(record)
-    return records
+        sid = str(event.get("session_id") or (event.get("data") or {}).get("session_id") or "")
+        if not sid:
+            continue
+        if event.get("type") == "audit-session-started":
+            session = {"id": sid, "status": "ACTIVE", "started_at": event.get("timestamp"), "last_event_sequence": event.get("sequence")}
+        elif session and session.get("id") == sid:
+            session["status"] = "ENDED" if event.get("type") == "audit-session-ended" else "ACTIVE"
+            session["last_event_sequence"] = event.get("sequence")
+            session["last_event_at"] = event.get("timestamp")
+    return session
 
 
 def record_tool(
@@ -366,6 +534,9 @@ def record_tool(
     data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     context = load(root)
+    session = context.get("session") if isinstance(context.get("session"), dict) else None
+    if session and session.get("status") == "ACTIVE":
+        data = {**(data or {}), "session_id": session.get("id")}
     tool_state = context.setdefault("tools", {}).setdefault(tool, {})
     tool_state.update({
         "status": status,
@@ -524,6 +695,9 @@ def add_signal(signal: dict[str, Any], root: Path | None = None) -> dict[str, An
     signal.setdefault("first_seen", _now())
     signal.setdefault("last_seen", _now())
     signal.setdefault("id", _signal_id(signal))
+    active_session = context.get("session") if isinstance(context.get("session"), dict) else None
+    if active_session and active_session.get("status") == "ACTIVE":
+        signal.setdefault("session_id", active_session.get("id"))
 
     signals = context.setdefault("signals", [])
     existing = next((item for item in signals if item.get("id") == signal["id"]), None)
