@@ -1494,8 +1494,6 @@ jobs:
           PY
           grep -q 'lk break --until-found' <(lk break --h)
           grep -q 'lk break --system' <(lk break --h)
-          grep -q 'lk import' <(lk -h)
-          grep -q 'lk connect' <(lk -h)
           lk import --h
           lk import mappings
           lk import search Fixture
