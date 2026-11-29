@@ -1528,7 +1528,7 @@ jobs:
             )
             exit 1
           fi
-          rmdir "$self_test_root"
+          rm -rf -- "$self_test_root"
           lk benchmark
           lk doctor
           lk scan src
