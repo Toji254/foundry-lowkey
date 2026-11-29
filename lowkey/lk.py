@@ -35006,6 +35006,7 @@ THE MAIN WORKFLOWS
 
   Audit, testing and evidence
     lk audit run                     Run the evidence pipeline.
+    lk break                         Execute a controlled, trace-backed attack experiment.
     lk audit --checks                Run the static audit checks without a full campaign.
     lk probe <function> [args...]    Record behavior or assert expected success/revert.
     lk fuzz / lk invariant           Run Foundry fuzz and invariant tests.

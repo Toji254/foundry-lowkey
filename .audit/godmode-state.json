@@ -46,18 +46,18 @@
   "baseline_commit": "56cb811d7511326ad1209d30499627d5d26c0e8e",
   "blockers": [
     {
-      "capability_id": "P0-E2E-NETWORK",
-      "detail": "E2E tests start unmanaged Anvil but Lowkey requires process-owned identity-verified managed sessions; fix test orchestration without relaxing safety.",
+      "capability_id": "P0-EXACT-SHA-CI",
+      "detail": "The new managed-network P0/Foundry/Vyper changes have only local execution evidence. Exact candidate SHA CI must pass before the phase gate is green.",
       "reason_code": "backend_unsupported"
     },
     {
       "capability_id": "GITHUB-BRANCH-PROTECTION",
-      "detail": "GitHub branch protection endpoint returned HTTP 403; read unresolved.",
+      "detail": "Branch protection API read returned HTTP 403 through GitHub integration; protection remains unresolved.",
       "reason_code": "out_of_scope"
     }
   ],
   "branch": "integration-test-drive",
-  "current_commit": "56cb811d7511326ad1209d30499627d5d26c0e8e",
+  "current_commit": "75e5d79251798057df7141b56608626e816f048e",
   "current_phase": "P0",
   "current_sha_ci": {
     "conclusion": "failure",
@@ -106,15 +106,115 @@
     ],
     "registry_capability_count": 44
   },
-  "next_acceptance_case": "P0-E2E-NETWORK",
-  "next_action": "Implement managed network lifecycle in disposable roots and deterministic fixture actor handling, then add missing P0 tests/mutations.",
-  "phase_status": "in_progress",
+  "local_p0_evidence": {
+    "clean_isolated_install": "/tmp/lowkey-godmode-home.MXSDnD",
+    "expected_cases": 7,
+    "managed_network": {
+      "chain_id": 31337,
+      "genesis_match": true,
+      "process_owned": true,
+      "rpc_healthy": true,
+      "session_id": "4276c839-c9b8-4e45-b554-e33f5329c832"
+    },
+    "mutations": [
+      {
+        "exit_code": 1,
+        "expected_failure": "SCALE_MISMATCH",
+        "id": "P0-MUT-DECIMAL-SCALE",
+        "killed": true
+      },
+      {
+        "exit_code": 1,
+        "expected_failure": "P0_SETUP_REQUIRED",
+        "id": "P0-MUT-BOOLEAN-ONLY-APPROVAL",
+        "killed": true
+      }
+    ],
+    "observed_cases": 7,
+    "path": ".audit/p0-break-acceptance/local-b09ba71e1269482e8afca27897de39c7/report.json",
+    "refusal": {
+      "exit_code": 2,
+      "reason_code": "unsupported_abi"
+    },
+    "source_sha": "75e5d79251798057df7141b56608626e816f048e",
+    "status": "PASS",
+    "working_tree_sha256": "3de174e4adb1f6484b9831ba5d431786bac18bf41fda0f90794cc3f85c3f3fda"
+  },
+  "local_proxy_evidence": [
+    {
+      "exit_code": 0,
+      "gate": "UUPS and ProxyAdmin",
+      "path": ".audit/proxy-break-acceptance/local-9b54e7f9-5d61-4027-8083-ff42902a68f2",
+      "status": "PASS"
+    },
+    {
+      "exit_code": 0,
+      "gate": "Sequential UUPS/transparent/initializer/ProxyAdmin controls",
+      "path": ".audit/proxy-sequential-acceptance/local-6fd6f0fa-28ee-4f86-98e7-a0ee96562d2a",
+      "status": "PASS"
+    },
+    {
+      "exit_code": 0,
+      "gate": "Beacon paired controls and caller-dependent Beacon detection",
+      "path": ".audit/proxy-beacon-acceptance/local-8ffa50da-2fb2-45a5-913a-a4ca51cefb02",
+      "status": "PASS"
+    },
+    {
+      "exit_code": 0,
+      "gate": "EIP-2535 Diamond cut/remove/initializer controls",
+      "path": ".audit/proxy-diamond-acceptance/local-22e247bf-2986-48e2-a215-1ed7e0b7e970",
+      "status": "PASS"
+    }
+  ],
+  "next_acceptance_case": "P0-EXACT-SHA-CI",
+  "next_action": "Review and commit only the currently staged Godmode/P0 files on integration-test-drive; push HEAD to integration-test-drive; inspect GitHub Actions for the exact pushed SHA; fix any failing P0/Foundry/Vyper or regression jobs before advancing to P1.",
+  "phase_status": "local_gate_passed_ci_pending",
+  "post_p0_regression": {
+    "command": "python3 -m unittest discover -s tests -v",
+    "environment": "current working tree, including separate unstaged lab-orchestration/source-explorer work",
+    "exit_code": 0,
+    "summary": "Ran 2870 tests in 117.122s; OK (skipped=1)"
+  },
+  "preservation_boundary": {
+    "branch": "integration-test-drive",
+    "master_checked_out": false,
+    "master_modified_by_task": false,
+    "must_not_stage_or_overwrite": [
+      "docs/managed-networks-and-deployment.md",
+      "install.sh",
+      "lowkey/network_manager.py",
+      "lowkey/source_explorer.py",
+      "tests/test_network_deployment_registry_integration.py",
+      "tests/test_network_manager.py",
+      "tests/test_source_explorer.py",
+      "docs/adr-autonomous-lab-orchestration.md",
+      "docs/lab-orchestration-implementation.md",
+      "lowkey/deployment_action_graph.py",
+      "lowkey/lab_cli.py",
+      "lowkey/lab_deployment_journal.py",
+      "lowkey/lab_journal.py",
+      "lowkey/lab_orchestrator.py",
+      "lowkey/lab_readiness.py",
+      "lowkey/lab_recipes/",
+      "lowkey/lab_topology.py",
+      "tests/test_deployment_action_graph.py",
+      "tests/test_lab_cli.py",
+      "tests/test_lab_deployment_journal.py",
+      "tests/test_lab_journal.py",
+      "tests/test_lab_orchestrator.py",
+      "tests/test_lab_readiness.py",
+      "tests/test_lab_real_anvil_acceptance.py",
+      "tests/test_lab_real_deployment_acceptance.py",
+      "tests/test_lab_recipes.py",
+      "tests/test_lab_topology.py"
+    ]
+  },
   "repository": "Toji254/foundry-lowkey",
   "repository_path": "/home/rogue/foundry-lowkey",
   "resume_command": "cd /home/rogue/foundry-lowkey && test \"$(git branch --show-current)\" = integration-test-drive && git rev-parse HEAD && git status --short --branch && cat .audit/godmode-state.json",
   "schema_version": 1,
   "secrets_stored": false,
-  "updated_at": "2026-11-29T04:00:00+03:00",
+  "updated_at": "2026-11-29T13:09:28+03:00",
   "upstream": "origin/integration-test-drive",
   "working_tree_baseline": {
     "master_checked_out": false,

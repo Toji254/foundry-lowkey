@@ -9,13 +9,14 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from _managed_test_lab import managed_test_lab
 from urllib.parse import urlparse
 
-RPC = os.environ.get("LOWKEY_RPC_URL", "http://127.0.0.1:8545")
-ANVIL_KEY0 = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
-OWNER = "0xf39fd6e51aad88f6f4ce6aB8827279cffFb92266"
-ATTACKER = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
-FORGE_STD = Path("/tmp/lowkey-fixture/lib/forge-std")
+RPC = None
+DEPLOYER_ADDRESS = None
+OWNER = None
+ATTACKER = None
+FORGE_STD = Path(os.environ.get("LOWKEY_FORGE_STD_PATH", "/tmp/lowkey-fixture/lib/forge-std"))
 
 
 def run(
@@ -49,7 +50,7 @@ def run(
 def deploy(forge: str, root: Path, env: dict[str, str], contract: str, *args: str) -> str:
     command = [
         forge, "create", f"src/DiamondFixtures.sol:{contract}",
-        "--rpc-url", RPC, "--private-key", ANVIL_KEY0, "--broadcast", "--json",
+        "--rpc-url", RPC, "--unlocked", "--from", DEPLOYER_ADDRESS, "--broadcast", "--json",
     ]
     if args:
         command.extend(["--constructor-args", *args])
@@ -65,7 +66,7 @@ def cast_call(cast: str, root: Path, env: dict[str, str], target: str, signature
 
 
 def cast_send(cast: str, root: Path, env: dict[str, str], target: str, signature: str, *args: str) -> None:
-    run([cast, "send", target, signature, *args, "--private-key", ANVIL_KEY0, "--rpc-url", RPC], root, env)
+    run([cast, "send", target, signature, *args, "--unlocked", "--from", DEPLOYER_ADDRESS, "--rpc-url", RPC], root, env)
 
 
 def cast_storage(cast: str, root: Path, env: dict[str, str], target: str, slot: str) -> str:
@@ -336,6 +337,7 @@ def _entry_calldata(raw_path: Path, target: str, selector: str, actor: str) -> s
 
 
 def main() -> int:
+    global RPC, DEPLOYER_ADDRESS, OWNER, ATTACKER
     repo_root = Path(__file__).resolve().parents[1]
     forge = shutil.which("forge") or str(Path.home() / ".foundry" / "bin" / "forge")
     cast = shutil.which("cast") or str(Path.home() / ".foundry" / "bin" / "cast")
@@ -353,12 +355,8 @@ def main() -> int:
         raise AssertionError(f"Installed Lowkey SHA mismatch: {installed.get('git_sha')!r} != {expected_sha!r}")
 
     env = os.environ.copy()
-    env["LOWKEY_RPC_URL"] = RPC
-    env["FOUNDRY_ETH_RPC_URL"] = RPC
-    evidence_root = repo_root / ".audit" / "proxy-diamond-acceptance"
-    if evidence_root.exists():
-        shutil.rmtree(evidence_root)
-    evidence_root.mkdir(parents=True, exist_ok=True)
+    env.pop("LOWKEY_RPC_URL", None)
+    env.pop("FOUNDRY_ETH_RPC_URL", None)
 
     with tempfile.TemporaryDirectory(prefix="lowkey-diamond-acceptance-") as temp:
         root = Path(temp).resolve()
@@ -377,219 +375,227 @@ def main() -> int:
             'fs_permissions = [{ access = "read-write", path = "./.audit/godmode" }]\n',
             encoding="utf-8",
         )
+        with managed_test_lab(lk, cast, root, env, "proxy-diamond-acceptance") as lab:
+            RPC = lab.rpc_url
+            DEPLOYER_ADDRESS = lab.deployer
+            OWNER = lab.deployer
+            ATTACKER = lab.attacker
+            env = lab.env
+            evidence_root = repo_root / ".audit" / "proxy-diamond-acceptance" / f"local-{lab.session_id}"
+            evidence_root.mkdir(parents=True, exist_ok=False)
 
-        host = urlparse(RPC).hostname
-        if host not in {"127.0.0.1", "localhost", "::1"}:
-            raise AssertionError(f"Refusing Diamond fixture deployment to non-loopback RPC host {host!r}.")
-        client_version = run([cast, "rpc", "web3_clientVersion", "--rpc-url", RPC], root, env).stdout.strip().strip('"')
-        if "anvil" not in client_version.lower():
-            raise AssertionError(f"Refusing Diamond fixtures on a non-Anvil RPC endpoint: {client_version!r}")
-        chain_id = int(run([cast, "chain-id", "--rpc-url", RPC], root, env).stdout.strip(), 0)
-        if chain_id != 31337:
-            raise AssertionError(f"Refusing Diamond fixture deployment on chain ID {chain_id}; expected 31337.")
+            host = urlparse(RPC).hostname
+            if host not in {"127.0.0.1", "localhost", "::1"}:
+                raise AssertionError(f"Refusing Diamond fixture deployment to non-loopback RPC host {host!r}.")
+            client_version = run([cast, "rpc", "web3_clientVersion", "--rpc-url", RPC], root, env).stdout.strip().strip('"')
+            if "anvil" not in client_version.lower():
+                raise AssertionError(f"Refusing Diamond fixtures on a non-Anvil RPC endpoint: {client_version!r}")
+            chain_id = int(run([cast, "chain-id", "--rpc-url", RPC], root, env).stdout.strip(), 0)
+            if chain_id != 31337:
+                raise AssertionError(f"Refusing Diamond fixture deployment on chain ID {chain_id}; expected 31337.")
 
-        run([forge, "build"], root, env, timeout=600)
-        cut_facet = deploy(forge, root, env, "DiamondCutFacet")
-        loupe_facet = deploy(forge, root, env, "DiamondLoupeFacet")
-        facet_v1 = deploy(forge, root, env, "DiamondAppFacetV1")
-        facet_v2 = deploy(forge, root, env, "DiamondAppFacetV2")
-        facet_v3 = deploy(forge, root, env, "DiamondAppFacetV3")
-        corrupt_facet = deploy(forge, root, env, "DiamondAppFacetCorrupt")
-        init_facet = deploy(forge, root, env, "DiamondInitTakeover")
-        migration_init = deploy(forge, root, env, "DiamondMigrationInitV2")
-        actor = deploy(forge, root, env, "DiamondUpgradeActor")
-        diamond = deploy(forge, root, env, "DiamondProxy", OWNER, cut_facet, loupe_facet, facet_v1)
-        cast_send(cast, root, env, diamond, "setValue(uint256)", "4242")
+            run([forge, "build"], root, env, timeout=600)
+            cut_facet = deploy(forge, root, env, "DiamondCutFacet")
+            loupe_facet = deploy(forge, root, env, "DiamondLoupeFacet")
+            facet_v1 = deploy(forge, root, env, "DiamondAppFacetV1")
+            facet_v2 = deploy(forge, root, env, "DiamondAppFacetV2")
+            facet_v3 = deploy(forge, root, env, "DiamondAppFacetV3")
+            corrupt_facet = deploy(forge, root, env, "DiamondAppFacetCorrupt")
+            init_facet = deploy(forge, root, env, "DiamondInitTakeover")
+            migration_init = deploy(forge, root, env, "DiamondMigrationInitV2")
+            actor = deploy(forge, root, env, "DiamondUpgradeActor")
+            diamond = deploy(forge, root, env, "DiamondProxy", OWNER, cut_facet, loupe_facet, facet_v1)
+            cast_send(cast, root, env, diamond, "setValue(uint256)", "4242")
 
-        signatures = {
-            "diamond_cut": "diamondCut((address,uint8,bytes4[])[],address,bytes)",
-            "version": "version()",
-            "value": "value()",
-            "ping": "ping()",
-            "new_feature": "newFeature()",
-        }
-        selectors = {name: cast_selector(cast, root, env, signature) for name, signature in signatures.items()}
-        diamond_storage_slot = cast_hash(cast, root, env, "diamond.standard.diamond.storage")
-        app_v1_slot = cast_hash(cast, root, env, "lowkey.diamond.app.storage.v1")
-        app_v2_slot = cast_hash(cast, root, env, "lowkey.diamond.app.storage.v2")
-        owner_slot = diamond_storage_slot
-        mode_slot = word(int(diamond_storage_slot, 16) + 1)
-        selector_map_seed = word(int(diamond_storage_slot, 16) + 2)
-        diamond_cut_map_slot = mapping_slot(cast, root, env, "bytes4", selectors["diamond_cut"], selector_map_seed)
-        version_map_slot = mapping_slot(cast, root, env, "bytes4", selectors["version"], selector_map_seed)
-        fork_block = int(run([cast, "block-number", "--rpc-url", RPC], root, env).stdout.strip(), 0)
+            signatures = {
+                "diamond_cut": "diamondCut((address,uint8,bytes4[])[],address,bytes)",
+                "version": "version()",
+                "value": "value()",
+                "ping": "ping()",
+                "new_feature": "newFeature()",
+            }
+            selectors = {name: cast_selector(cast, root, env, signature) for name, signature in signatures.items()}
+            diamond_storage_slot = cast_hash(cast, root, env, "diamond.standard.diamond.storage")
+            app_v1_slot = cast_hash(cast, root, env, "lowkey.diamond.app.storage.v1")
+            app_v2_slot = cast_hash(cast, root, env, "lowkey.diamond.app.storage.v2")
+            owner_slot = diamond_storage_slot
+            mode_slot = word(int(diamond_storage_slot, 16) + 1)
+            selector_map_seed = word(int(diamond_storage_slot, 16) + 2)
+            diamond_cut_map_slot = mapping_slot(cast, root, env, "bytes4", selectors["diamond_cut"], selector_map_seed)
+            version_map_slot = mapping_slot(cast, root, env, "bytes4", selectors["version"], selector_map_seed)
+            fork_block = int(run([cast, "block-number", "--rpc-url", RPC], root, env).stdout.strip(), 0)
 
-        env.update({
-            "DIAMOND_ADDRESS": diamond,
-            "DIAMOND_OWNER": OWNER,
-            "DIAMOND_ATTACKER": ATTACKER,
-            "DIAMOND_ACTOR": actor,
-            "DIAMOND_CUT_FACET": cut_facet,
-            "DIAMOND_LOUPE_FACET": loupe_facet,
-            "DIAMOND_FACET_V1": facet_v1,
-            "DIAMOND_FACET_V2": facet_v2,
-            "DIAMOND_FACET_V3": facet_v3,
-            "DIAMOND_CORRUPT_FACET": corrupt_facet,
-            "DIAMOND_INIT": init_facet,
-            "DIAMOND_MIGRATION_INIT": migration_init,
-        })
+            env.update({
+                "DIAMOND_ADDRESS": diamond,
+                "DIAMOND_OWNER": OWNER,
+                "DIAMOND_ATTACKER": ATTACKER,
+                "DIAMOND_ACTOR": actor,
+                "DIAMOND_CUT_FACET": cut_facet,
+                "DIAMOND_LOUPE_FACET": loupe_facet,
+                "DIAMOND_FACET_V1": facet_v1,
+                "DIAMOND_FACET_V2": facet_v2,
+                "DIAMOND_FACET_V3": facet_v3,
+                "DIAMOND_CORRUPT_FACET": corrupt_facet,
+                "DIAMOND_INIT": init_facet,
+                "DIAMOND_MIGRATION_INIT": migration_init,
+            })
 
-        inspection = run([lk, "proxy", "inspect", diamond, "--rpc-url", RPC, "--json"], root, env, timeout=180)
-        inspection_payload = json.loads(inspection.stdout)
-        loupe = (inspection_payload.get("checks") or {}).get("diamond_loupe") or {}
-        if inspection_payload.get("architecture") != "DIAMOND_LOUPE_AND_DELEGATECALL_CANDIDATE":
-            raise AssertionError(f"Lowkey did not classify the EIP-2535 Diamond fixture: {inspection_payload}")
-        if loupe.get("facet_count") != 3 or loupe.get("selector_count") != 13:
-            raise AssertionError(f"Lowkey Loupe verification did not enumerate 3 facets / 13 selectors: {inspection_payload}")
+            inspection = run([lk, "proxy", "inspect", diamond, "--rpc-url", RPC, "--json"], root, env, timeout=180)
+            inspection_payload = json.loads(inspection.stdout)
+            loupe = (inspection_payload.get("checks") or {}).get("diamond_loupe") or {}
+            if inspection_payload.get("architecture") != "DIAMOND_LOUPE_AND_DELEGATECALL_CANDIDATE":
+                raise AssertionError(f"Lowkey did not classify the EIP-2535 Diamond fixture: {inspection_payload}")
+            if loupe.get("facet_count") != 3 or loupe.get("selector_count") != 13:
+                raise AssertionError(f"Lowkey Loupe verification did not enumerate 3 facets / 13 selectors: {inspection_payload}")
 
-        forge_result = run([
-            forge, "test", "--match-path", "test/DiamondControls.t.sol",
-            "--fork-url", RPC, "--fork-block-number", str(fork_block), "-vv",
-        ], root, env, timeout=900)
-        summary = re.search(r"(\d+)\s+passed;\s*(\d+)\s+failed", forge_result.stdout)
-        if not summary or int(summary.group(1)) < 8 or int(summary.group(2)) != 0:
-            raise AssertionError(f"Diamond Foundry suite did not pass all executable cases:\n{forge_result.stdout[-16000:]}")
+            forge_result = run([
+                forge, "test", "--match-path", "test/DiamondControls.t.sol",
+                "--fork-url", RPC, "--fork-block-number", str(fork_block), "-vv",
+            ], root, env, timeout=900)
+            summary = re.search(r"(\d+)\s+passed;\s*(\d+)\s+failed", forge_result.stdout)
+            if not summary or int(summary.group(1)) < 8 or int(summary.group(2)) != 0:
+                raise AssertionError(f"Diamond Foundry suite did not pass all executable cases:\n{forge_result.stdout[-16000:]}")
 
-        function_signature = signatures["diamond_cut"]
-        common_addresses = [diamond, actor, cut_facet, loupe_facet]
-        common_slots = [
-            {"address": diamond, "slot": owner_slot},
-            {"address": diamond, "slot": mode_slot},
-            {"address": diamond, "slot": diamond_cut_map_slot},
-            {"address": diamond, "slot": version_map_slot},
-            {"address": diamond, "slot": app_v1_slot},
-            {"address": actor, "slot": "0x0"},
-            {"address": actor, "slot": "0x1"},
-        ]
-        init_addresses = [diamond, actor, cut_facet]
-        init_slots = [
-            {"address": diamond, "slot": owner_slot},
-            {"address": diamond, "slot": mode_slot},
-            {"address": actor, "slot": "0x0"},
-            {"address": actor, "slot": "0x1"},
-        ]
+            function_signature = signatures["diamond_cut"]
+            common_addresses = [diamond, actor, cut_facet, loupe_facet]
+            common_slots = [
+                {"address": diamond, "slot": owner_slot},
+                {"address": diamond, "slot": mode_slot},
+                {"address": diamond, "slot": diamond_cut_map_slot},
+                {"address": diamond, "slot": version_map_slot},
+                {"address": diamond, "slot": app_v1_slot},
+                {"address": actor, "slot": "0x0"},
+                {"address": actor, "slot": "0x1"},
+            ]
+            init_addresses = [diamond, actor, cut_facet]
+            init_slots = [
+                {"address": diamond, "slot": owner_slot},
+                {"address": diamond, "slot": mode_slot},
+                {"address": actor, "slot": "0x0"},
+                {"address": actor, "slot": "0x1"},
+            ]
 
-        campaign_specs = [
-            ("diamond-cut", "test_paired_diamond_cut", "diamond-cut-same-target-same-actor-same-replace-v1",
-             "successful_unauthorized_diamond_cuts", common_addresses, common_slots),
-            ("diamond-remove", "test_paired_diamond_remove_selector", "diamond-remove-same-target-same-actor-same-remove-v1",
-             "successful_unauthorized_diamond_selector_removals", common_addresses, common_slots),
-            ("diamond-init", "test_paired_diamond_initializer_takeover", "diamond-init-same-target-same-actor-same-init-v1",
-             "successful_unauthorized_diamond_initializers", init_addresses, init_slots),
-        ]
-        reports = {}
-        for name, test_name, calls_id, metric_name, addresses, slots in campaign_specs:
-            manifest = make_manifest(
-                forge, fork_block, diamond, actor, function_signature, test_name,
-                name, calls_id, metric_name, selectors["diamond_cut"], addresses, slots, mode_slot,
-            )
-            manifest_name = f"{name}-control.json"
-            (root / manifest_name).write_text(
-                json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+            campaign_specs = [
+                ("diamond-cut", "test_paired_diamond_cut", "diamond-cut-same-target-same-actor-same-replace-v1",
+                 "successful_unauthorized_diamond_cuts", common_addresses, common_slots),
+                ("diamond-remove", "test_paired_diamond_remove_selector", "diamond-remove-same-target-same-actor-same-remove-v1",
+                 "successful_unauthorized_diamond_selector_removals", common_addresses, common_slots),
+                ("diamond-init", "test_paired_diamond_initializer_takeover", "diamond-init-same-target-same-actor-same-init-v1",
+                 "successful_unauthorized_diamond_initializers", init_addresses, init_slots),
+            ]
+            reports = {}
+            for name, test_name, calls_id, metric_name, addresses, slots in campaign_specs:
+                manifest = make_manifest(
+                    forge, fork_block, diamond, actor, function_signature, test_name,
+                    name, calls_id, metric_name, selectors["diamond_cut"], addresses, slots, mode_slot,
+                )
+                manifest_name = f"{name}-control.json"
+                (root / manifest_name).write_text(
+                    json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                try:
+                    reports[name] = execute_campaign(lk, root, env, manifest_name, name, evidence_root)
+                except Exception as exc:
+                    evidence = preserve_failure_evidence(repo_root, root, name, exc)
+                    print(f"DIAMOND DIAGNOSTICS PRESERVED: {evidence}", flush=True)
+                    raise
+
+            # Forge campaigns run on pinned forks; all original Anvil state must remain unchanged.
+            if cast_call(cast, root, env, diamond, "owner()(address)").lower() != OWNER.lower():
+                raise AssertionError("Diamond campaign mutated source Anvil owner.")
+            if cast_call(cast, root, env, diamond, "facetAddress(bytes4)(address)", selectors["version"]).lower() != facet_v1:
+                raise AssertionError("Diamond campaign mutated source Anvil version selector mapping.")
+            if cast_call(cast, root, env, diamond, "value()(uint256)") != "4242":
+                raise AssertionError("Diamond campaign mutated source Anvil application value.")
+            if cast_call(cast, root, env, diamond, "version()(uint256)") != "1":
+                raise AssertionError("Diamond campaign mutated source Anvil application version.")
+            ping_expected = cast_hash(cast, root, env, "LOWKEY_DIAMOND_PING")
+            if cast_call(cast, root, env, diamond, "ping()(bytes32)").lower() != ping_expected:
+                raise AssertionError("Diamond campaign changed source Anvil unrelated-function behavior.")
+            if cast_storage(cast, root, env, diamond, owner_slot) != "0x" + OWNER[2:].lower().rjust(64, "0"):
+                raise AssertionError("Diamond campaign changed source Anvil owner storage.")
+            if cast_storage(cast, root, env, diamond, app_v1_slot) != word(4242):
+                raise AssertionError("Diamond campaign changed source Anvil V1 application storage.")
+            if cast_storage(cast, root, env, actor, "0x0") != word(0):
+                raise AssertionError("Diamond campaign changed source Anvil actor metric.")
+
+            cut_raw = json.loads((root / ".audit" / "godmode" / "attack-diamond-cut-state-diff.json").read_text(encoding="utf-8"))
+            remove_raw = json.loads((root / ".audit" / "godmode" / "attack-diamond-remove-state-diff.json").read_text(encoding="utf-8"))
+            init_raw = json.loads((root / ".audit" / "godmode" / "attack-diamond-init-state-diff.json").read_text(encoding="utf-8"))
+            cut_entry = _entry_calldata(root / ".audit" / "godmode" / "attack-diamond-cut-state-diff.json", diamond, selectors["diamond_cut"], actor)
+            remove_entry = _entry_calldata(root / ".audit" / "godmode" / "attack-diamond-remove-state-diff.json", diamond, selectors["diamond_cut"], actor)
+            init_entry = _entry_calldata(root / ".audit" / "godmode" / "attack-diamond-init-state-diff.json", diamond, selectors["diamond_cut"], actor)
+
+            final = {
+                "gate": "Lowkey EIP-2535 Diamond independent paired-control acceptance",
+                "status": "PASS",
+                "chain_id": chain_id,
+                "fork_block": fork_block,
+                "diamond": diamond,
+                "owner": OWNER,
+                "attacker": ATTACKER,
+                "facets": {
+                    "diamond_cut": cut_facet,
+                    "diamond_loupe": loupe_facet,
+                    "application_v1": facet_v1,
+                    "application_v2_compatible": facet_v2,
+                    "application_v3_migrated": facet_v3,
+                    "application_incompatible": corrupt_facet,
+                    "initializer_takeover": init_facet,
+                    "migration_initializer": migration_init,
+                },
+                "selectors": selectors,
+                "selector_mapping_before": {
+                    "diamondCut": {"selector": selectors["diamond_cut"], "facet": cut_facet},
+                    "version": {"selector": selectors["version"], "facet": facet_v1},
+                    "value": {"selector": selectors["value"], "facet": facet_v1},
+                    "ping": {"selector": selectors["ping"], "facet": facet_v1},
+                },
+                "same_entry_calldata": {
+                    "diamond_cut_control_and_attack": "verified by the Lowkey report",
+                    "diamond_cut_attack": cut_entry,
+                    "diamond_remove_attack": remove_entry,
+                    "diamond_initializer_attack": init_entry,
+                },
+                "events": {
+                    "diamond_cut": cut_raw.get("domain_events", []),
+                    "diamond_remove": remove_raw.get("domain_events", []),
+                    "diamond_initializer": init_raw.get("domain_events", []),
+                },
+                "storage_snapshots": {
+                    "v1_slot": app_v1_slot,
+                    "v2_slot": app_v2_slot,
+                    "initial_v1_value": 4242,
+                    "source_anvil_v1_value_after_campaigns": 4242,
+                },
+                "paired_campaigns": reports,
+                "additional_forge_scenarios": {
+                    "authorized_facet_replacement": "PASS",
+                    "selector_collision_rejected": "PASS",
+                    "selector_add_and_remove": "PASS",
+                    "malicious_initializer_control_and_takeover": "PASS",
+                    "valid_storage_migration": "PASS",
+                    "incompatible_facet_storage_detected": "PASS",
+                    "unrelated_functionality_preserved": "PASS",
+                    "loupe_selector_facet_consistency": "PASS",
+                },
+                "source_anvil_unchanged": True,
+                "classification_policy": (
+                    "Fixture-only EIP-2535 execution. Unauthorized cut, selector removal and initializer takeover "
+                    "are reproduced under paired secure/vulnerable controls. Compatible upgrade, migration, "
+                    "selector collision, removal, incompatible storage and Loupe checks are executable Forge tests. "
+                    "All independent pair results remain SIMULATED_BREAK with confirmation_eligible=false."
+                ),
+            }
+            (evidence_root / "report.json").write_text(
+                json.dumps(final, indent=2, sort_keys=True) + "\n",
                 encoding="utf-8",
             )
-            try:
-                reports[name] = execute_campaign(lk, root, env, manifest_name, name, evidence_root)
-            except Exception as exc:
-                evidence = preserve_failure_evidence(repo_root, root, name, exc)
-                print(f"DIAMOND DIAGNOSTICS PRESERVED: {evidence}", flush=True)
-                raise
-
-        # Forge campaigns run on pinned forks; all original Anvil state must remain unchanged.
-        if cast_call(cast, root, env, diamond, "owner()(address)").lower() != OWNER.lower():
-            raise AssertionError("Diamond campaign mutated source Anvil owner.")
-        if cast_call(cast, root, env, diamond, "facetAddress(bytes4)(address)", selectors["version"]).lower() != facet_v1:
-            raise AssertionError("Diamond campaign mutated source Anvil version selector mapping.")
-        if cast_call(cast, root, env, diamond, "value()(uint256)") != "4242":
-            raise AssertionError("Diamond campaign mutated source Anvil application value.")
-        if cast_call(cast, root, env, diamond, "version()(uint256)") != "1":
-            raise AssertionError("Diamond campaign mutated source Anvil application version.")
-        ping_expected = cast_hash(cast, root, env, "LOWKEY_DIAMOND_PING")
-        if cast_call(cast, root, env, diamond, "ping()(bytes32)").lower() != ping_expected:
-            raise AssertionError("Diamond campaign changed source Anvil unrelated-function behavior.")
-        if cast_storage(cast, root, env, diamond, owner_slot) != "0x" + OWNER[2:].lower().rjust(64, "0"):
-            raise AssertionError("Diamond campaign changed source Anvil owner storage.")
-        if cast_storage(cast, root, env, diamond, app_v1_slot) != word(4242):
-            raise AssertionError("Diamond campaign changed source Anvil V1 application storage.")
-        if cast_storage(cast, root, env, actor, "0x0") != word(0):
-            raise AssertionError("Diamond campaign changed source Anvil actor metric.")
-
-        cut_raw = json.loads((root / ".audit" / "godmode" / "attack-diamond-cut-state-diff.json").read_text(encoding="utf-8"))
-        remove_raw = json.loads((root / ".audit" / "godmode" / "attack-diamond-remove-state-diff.json").read_text(encoding="utf-8"))
-        init_raw = json.loads((root / ".audit" / "godmode" / "attack-diamond-init-state-diff.json").read_text(encoding="utf-8"))
-        cut_entry = _entry_calldata(root / ".audit" / "godmode" / "attack-diamond-cut-state-diff.json", diamond, selectors["diamond_cut"], actor)
-        remove_entry = _entry_calldata(root / ".audit" / "godmode" / "attack-diamond-remove-state-diff.json", diamond, selectors["diamond_cut"], actor)
-        init_entry = _entry_calldata(root / ".audit" / "godmode" / "attack-diamond-init-state-diff.json", diamond, selectors["diamond_cut"], actor)
-
-        final = {
-            "gate": "Lowkey EIP-2535 Diamond independent paired-control acceptance",
-            "status": "PASS",
-            "chain_id": chain_id,
-            "fork_block": fork_block,
-            "diamond": diamond,
-            "owner": OWNER,
-            "attacker": ATTACKER,
-            "facets": {
-                "diamond_cut": cut_facet,
-                "diamond_loupe": loupe_facet,
-                "application_v1": facet_v1,
-                "application_v2_compatible": facet_v2,
-                "application_v3_migrated": facet_v3,
-                "application_incompatible": corrupt_facet,
-                "initializer_takeover": init_facet,
-                "migration_initializer": migration_init,
-            },
-            "selectors": selectors,
-            "selector_mapping_before": {
-                "diamondCut": {"selector": selectors["diamond_cut"], "facet": cut_facet},
-                "version": {"selector": selectors["version"], "facet": facet_v1},
-                "value": {"selector": selectors["value"], "facet": facet_v1},
-                "ping": {"selector": selectors["ping"], "facet": facet_v1},
-            },
-            "same_entry_calldata": {
-                "diamond_cut_control_and_attack": "verified by the Lowkey report",
-                "diamond_cut_attack": cut_entry,
-                "diamond_remove_attack": remove_entry,
-                "diamond_initializer_attack": init_entry,
-            },
-            "events": {
-                "diamond_cut": cut_raw.get("domain_events", []),
-                "diamond_remove": remove_raw.get("domain_events", []),
-                "diamond_initializer": init_raw.get("domain_events", []),
-            },
-            "storage_snapshots": {
-                "v1_slot": app_v1_slot,
-                "v2_slot": app_v2_slot,
-                "initial_v1_value": 4242,
-                "source_anvil_v1_value_after_campaigns": 4242,
-            },
-            "paired_campaigns": reports,
-            "additional_forge_scenarios": {
-                "authorized_facet_replacement": "PASS",
-                "selector_collision_rejected": "PASS",
-                "selector_add_and_remove": "PASS",
-                "malicious_initializer_control_and_takeover": "PASS",
-                "valid_storage_migration": "PASS",
-                "incompatible_facet_storage_detected": "PASS",
-                "unrelated_functionality_preserved": "PASS",
-                "loupe_selector_facet_consistency": "PASS",
-            },
-            "source_anvil_unchanged": True,
-            "classification_policy": (
-                "Fixture-only EIP-2535 execution. Unauthorized cut, selector removal and initializer takeover "
-                "are reproduced under paired secure/vulnerable controls. Compatible upgrade, migration, "
-                "selector collision, removal, incompatible storage and Loupe checks are executable Forge tests. "
-                "All independent pair results remain SIMULATED_BREAK with confirmation_eligible=false."
-            ),
-        }
-        (evidence_root / "report.json").write_text(
-            json.dumps(final, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        (evidence_root / "lowkey-diamond-inspection.json").write_text(inspection.stdout, encoding="utf-8")
-        print(json.dumps(final, indent=2, sort_keys=True))
-        print("PASS: EIP-2535 Diamond cut, removal and initializer takeover controls verified.")
-    return 0
+            (evidence_root / "lowkey-diamond-inspection.json").write_text(inspection.stdout, encoding="utf-8")
+            print(json.dumps(final, indent=2, sort_keys=True))
+            print("PASS: EIP-2535 Diamond cut, removal and initializer takeover controls verified.")
+        return 0
 
 
 if __name__ == "__main__":

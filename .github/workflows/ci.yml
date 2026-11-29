@@ -236,47 +236,16 @@ jobs:
           git config user.name "Lowkey CI"
           forge install foundry-rs/forge-std --no-commit
 
-      - name: Start Anvil for P0 break acceptance
-        run: |
-          set -euo pipefail
-          anvil --silent \
-            --port 8545 \
-            --chain-id 31337 \
-            --mnemonic "test test test test test test test test test test test junk" \
-            --accounts 10 \
-            --balance 10000 \
-            --gas-price 1000000000 \
-            --block-base-fee-per-gas 1000000000 \
-            --gas-limit 30000000 \
-            --timestamp 1700000000 \
-            --block-time 1 \
-            --hardfork cancun \
-            > /tmp/lowkey-p0-anvil.log 2>&1 &
-          for i in $(seq 1 30); do
-            if cast chain-id --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1; then
-              exit 0
-            fi
-            sleep 0.5
-          done
-          cat /tmp/lowkey-p0-anvil.log
-          exit 1
-
       - name: P0 installed-lk setup and token compatibility acceptance
         run: python3 scripts/p0-break-acceptance-e2e.py
 
       - name: P0 UUPS proxy replacement and authorization-control acceptance
-        env:
-          LOWKEY_RPC_URL: http://127.0.0.1:8545
         run: python3 scripts/proxy-break-acceptance-e2e.py
 
       - name: P0 paired UUPS, initialization ordering, reinitializer, ProxyAdmin, Transparent routing and UUPS hybrid acceptance
-        env:
-          LOWKEY_RPC_URL: http://127.0.0.1:8545
         run: python3 scripts/proxy-sequential-control-acceptance-e2e.py
 
       - name: P0 paired Beacon upgrade and shared-proxy acceptance
-        env:
-          LOWKEY_RPC_URL: http://127.0.0.1:8545
         run: python3 scripts/proxy-beacon-acceptance-e2e.py
 
       - name: Upload Beacon proxy acceptance evidence
@@ -290,8 +259,6 @@ jobs:
           retention-days: 21
 
       - name: P0 executable EIP-2535 Diamond paired-control acceptance
-        env:
-          LOWKEY_RPC_URL: http://127.0.0.1:8545
         run: python3 scripts/proxy-diamond-acceptance-e2e.py
 
       - name: Upload Diamond proxy acceptance evidence
@@ -802,28 +769,19 @@ jobs:
           }
           EOF
 
-      - name: Start Anvil
+      - name: Start identity-verified managed Anvil
+        working-directory: /tmp/lowkey-fixture
         run: |
-          anvil --silent \
-            --port 8545 \
-            --chain-id 31337 \
-            --mnemonic "test test test test test test test test test test test junk" \
-            --accounts 10 \
-            --balance 10000 \
-            --gas-price 1000000000 \
-            --block-base-fee-per-gas 1000000000 \
-            --gas-limit 30000000 \
-            --timestamp 1700000000 \
-            --hardfork cancun \
-            > /tmp/lowkey-anvil.log 2>&1 &
-          for i in $(seq 1 20); do
-            if cast chain-id --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1; then
-              exit 0
-            fi
-            sleep 0.2
-          done
-          cat /tmp/lowkey-anvil.log
-          exit 1
+          set -euo pipefail
+          lk lab network create --name foundry-integration | tee /tmp/lowkey-foundry-managed-network.txt
+          RPC="$(sed -n 's/^RPC[[:space:]]*:[[:space:]]*//p' /tmp/lowkey-foundry-managed-network.txt)"
+          test -n "$RPC"
+          lk lab network status foundry-integration | tee /tmp/lowkey-foundry-managed-network-status.txt
+          grep -q 'Process owned : yes' /tmp/lowkey-foundry-managed-network-status.txt
+          grep -q 'RPC healthy   : yes' /tmp/lowkey-foundry-managed-network-status.txt
+          grep -q 'Genesis match : yes' /tmp/lowkey-foundry-managed-network-status.txt
+          test "$(cast chain-id --rpc-url "$RPC")" = "31337"
+          echo "LOWKEY_RPC_URL=$RPC" >> "$GITHUB_ENV"
       - name: Run installed integration checks
         working-directory: /tmp/lowkey-fixture
         env:
@@ -1036,9 +994,9 @@ jobs:
               }
           }
           EOF
-          PAIRED_FORK_BLOCK="$(cast block-number --rpc-url http://127.0.0.1:8545)"
+          PAIRED_FORK_BLOCK="$(cast block-number --rpc-url "$LOWKEY_RPC_URL")"
           export LOWKEY_PAIRED_FORK_BLOCK="$PAIRED_FORK_BLOCK"
-          forge test --fork-url http://127.0.0.1:8545 --fork-block-number "$PAIRED_FORK_BLOCK" --match-path test/LowkeyStateDiffRecorder.t.sol --match-test test_lowkey_paired_one_deployment_reentrancy -vv
+          forge test --fork-url "$LOWKEY_RPC_URL" --fork-block-number "$PAIRED_FORK_BLOCK" --match-path test/LowkeyStateDiffRecorder.t.sol --match-test test_lowkey_paired_one_deployment_reentrancy -vv
           python3 - "$HOME/.lowkey" <<'PY'
           import json
           import os
@@ -1133,7 +1091,7 @@ jobs:
 
           attacker = control_calls[0]["from"]
           argv = [
-              "forge", "test", "--fork-url", "http://127.0.0.1:8545",
+              "forge", "test", "--fork-url", os.environ["LOWKEY_RPC_URL"],
               "--fork-block-number", os.environ["LOWKEY_PAIRED_FORK_BLOCK"],
               "--match-path", "test/LowkeyStateDiffRecorder.t.sol",
               "--match-test", "test_lowkey_paired_one_deployment_reentrancy", "-vv"
@@ -1184,14 +1142,14 @@ jobs:
           manifest_path.write_text(json.dumps(paired_manifest, indent=2) + "\n", encoding="utf-8")
           freeze = subprocess.run(
               ["lk", "control", str(manifest_path), "--root", ".", "--rpc-url",
-               "http://127.0.0.1:8545", "--freeze"],
+               os.environ["LOWKEY_RPC_URL"], "--freeze"],
               text=True, capture_output=True,
           )
           assert freeze.returncode == 0, freeze.stdout + "\n" + freeze.stderr
           paired_report_path = ".audit/godmode/paired-control-report.json"
           execution = subprocess.run(
               ["lk", "control", str(manifest_path), "--root", ".", "--rpc-url",
-               "http://127.0.0.1:8545", "--require-frozen", "--output", paired_report_path],
+               os.environ["LOWKEY_RPC_URL"], "--require-frozen", "--output", paired_report_path],
               text=True, capture_output=True,
           )
           paired_report = json.loads(Path(paired_report_path).read_text(encoding="utf-8"))
@@ -1232,12 +1190,13 @@ jobs:
           PY
           python3 - <<'PY'
           import json
+          import os
           import pathlib
           import subprocess
           import time
           import urllib.request
 
-          rpc_url = "http://127.0.0.1:8545"
+          rpc_url = os.environ["LOWKEY_RPC_URL"]
           def rpc(method, params):
               payload = json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode()
               request = urllib.request.Request(rpc_url, data=payload, headers={"Content-Type":"application/json"})
@@ -1409,7 +1368,7 @@ jobs:
           (root / ".audit-control.json").write_text(json.dumps(manifest, indent=2) + "\n")
           print("Prepared live trace-control fixture", target, attacker, mapping_slot)
           PY
-          lk control .audit-control.json --root /tmp/lowkey-fixture --rpc-url http://127.0.0.1:8545 --freeze
+          lk control .audit-control.json --root /tmp/lowkey-fixture --rpc-url "$LOWKEY_RPC_URL" --freeze
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -1419,7 +1378,7 @@ jobs:
           freeze.write_text(json.dumps(payload, indent=2) + "\n")
           PY
           set +e
-          lk control .audit-control.json --root /tmp/lowkey-fixture --rpc-url http://127.0.0.1:8545 --require-frozen
+          lk control .audit-control.json --root /tmp/lowkey-fixture --rpc-url "$LOWKEY_RPC_URL" --require-frozen
           TAMPER_EXIT=$?
           set -e
           test "$TAMPER_EXIT" -eq 2
@@ -1436,9 +1395,9 @@ jobs:
           print("PASS: tampered frozen digest is rejected as digest_mismatch before any control/attack execution")
           PY
           # Re-freeze the original manifest before executing the real paired experiment.
-          lk control .audit-control.json --root /tmp/lowkey-fixture --rpc-url http://127.0.0.1:8545 --freeze
+          lk control .audit-control.json --root /tmp/lowkey-fixture --rpc-url "$LOWKEY_RPC_URL" --freeze
           set +e
-          lk control .audit-control.json --root /tmp/lowkey-fixture --rpc-url http://127.0.0.1:8545 --require-frozen
+          lk control .audit-control.json --root /tmp/lowkey-fixture --rpc-url "$LOWKEY_RPC_URL" --require-frozen
           CONTROL_EXIT=$?
           set -e
           echo "LOWKEY_CONTROL_EXIT=$CONTROL_EXIT"
@@ -1515,8 +1474,8 @@ jobs:
               }
           }
           EOF
-          LOWKEY_RPC_URL=http://127.0.0.1:8545 python3 /tmp/lowkey-fixture/scripts/trace-control.py prepare 2
-          LOCAL_PARENT_BLOCK="$(cast block-number --rpc-url http://127.0.0.1:8545)"
+          LOWKEY_RPC_URL=$LOWKEY_RPC_URL python3 /tmp/lowkey-fixture/scripts/trace-control.py prepare 2
+          LOCAL_PARENT_BLOCK="$(cast block-number --rpc-url "$LOWKEY_RPC_URL")"
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -1533,7 +1492,7 @@ jobs:
           ATTACKER="$(cat /tmp/lowkey-reprove-attacker.txt)"
           lk reprove test/TraceReproduction.t.sol \
             --root /tmp/lowkey-fixture \
-            --rpc-url http://127.0.0.1:8545 \
+            --rpc-url "$LOWKEY_RPC_URL" \
             --fork-block "$LOCAL_PARENT_BLOCK" \
             --target-address "$TARGET" \
             --profit-address "$SENDER" \
@@ -1614,7 +1573,7 @@ jobs:
           set -e
                     TARGET=0x1000000000000000000000000000000000000001
           CODE=$(python3 -c 'import json; print(json.load(open("out/Fixture.sol/Fixture.json"))["deployedBytecode"]["object"])')
-          cast rpc anvil_setCode "$TARGET" "$CODE"
+          cast rpc anvil_setCode "$TARGET" "$CODE" --rpc-url "$LOWKEY_RPC_URL"
           lk actor 1 Alice
           lk actor 2 Bob
           set +e
@@ -1699,7 +1658,7 @@ jobs:
           lk seams
           lk cheatcodes store
           lk impersonate 0x1000000000000000000000000000000000000001 whale
-          cast rpc anvil_setBalance 0x1000000000000000000000000000000000000001 0x56bc75e2d63100000
+          cast rpc anvil_setBalance 0x1000000000000000000000000000000000000001 0x56bc75e2d63100000 --rpc-url "$LOWKEY_RPC_URL"
           lk as whale s ping 8
           lk txpool
           lk probe ping 7
@@ -1723,7 +1682,7 @@ jobs:
           lk symbolic emit --match-test testSmoke
           lk mutate --match-test testSmoke
           lk brutalize --match-test testSmoke
-          lk fork http://127.0.0.1:8545 --port 8546
+          lk fork "$LOWKEY_RPC_URL" --port 8546
           lk fork status
           lk impersonate 0x1000000000000000000000000000000000000001 whale
           lk fork stop
@@ -1735,7 +1694,7 @@ jobs:
           # Generated tests require the selected target to exist on the fork.
           # Reuse the fixture runtime bytecode at the explicit generated-test address.
           GENERATED_TARGET=0x1111111111111111111111111111111111111111
-          cast rpc anvil_setCode "$GENERATED_TARGET" "$CODE"
+          cast rpc anvil_setCode "$GENERATED_TARGET" "$CODE" --rpc-url "$LOWKEY_RPC_URL"
           lk target "$GENERATED_TARGET"
           lk generate test ping 42 --calldata 0xdeadbeef
           test -f test/LowkeyTest_Fixture.t.sol
@@ -1831,17 +1790,27 @@ jobs:
           EOF
 
           cd "$ESCROW_ROOT"
-          export LOWKEY_RPC_URL=http://127.0.0.1:8545
+          lk lab network create --name escrow-ci | tee /tmp/lowkey-escrow-managed-network.txt
+          ESCROW_RPC="$(sed -n 's/^RPC[[:space:]]*:[[:space:]]*//p' /tmp/lowkey-escrow-managed-network.txt)"
+          test -n "$ESCROW_RPC"
+          lk lab network status escrow-ci | tee /tmp/lowkey-escrow-managed-network-status.txt
+          grep -q 'Process owned : yes' /tmp/lowkey-escrow-managed-network-status.txt
+          grep -q 'RPC healthy   : yes' /tmp/lowkey-escrow-managed-network-status.txt
+          grep -q 'Genesis match : yes' /tmp/lowkey-escrow-managed-network-status.txt
+          export LOWKEY_RPC_URL="$ESCROW_RPC"
+          cleanup_escrow_network() { lk lab network stop escrow-ci; }
+          trap cleanup_escrow_network EXIT
+          ESCROW_DEPLOYER="$(cast rpc eth_accounts --rpc-url "$LOWKEY_RPC_URL" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])')"
+          test -n "$ESCROW_DEPLOYER"
+          test "$(cast chain-id --rpc-url "$LOWKEY_RPC_URL")" = "31337"
           forge build
 
-          # This is Anvil's documented deterministic test key for account zero.
-          ANVIL_KEY0=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
           # Foundry 1.9 defaults to a dry-run for forge create. This CI
           # scenario must deploy to the local Anvil instance before exercising
           # Lowkey's on-chain identifier and state-transition workflows.
           forge create src/EscrowFlow.sol:EscrowFlow \
             --rpc-url "$LOWKEY_RPC_URL" \
-            --private-key "$ANVIL_KEY0" \
+            --unlocked --from "$ESCROW_DEPLOYER" \
             --broadcast \
             --json > /tmp/lowkey-escrow-deployment.json
           TARGET=$(python3 - <<'PY'
@@ -1954,7 +1923,7 @@ jobs:
       - name: Generate and compile project-aware test artifacts
         working-directory: /tmp/lowkey-fixture
         run: |
-          export LOWKEY_RPC_URL=http://127.0.0.1:8545
+          export LOWKEY_RPC_URL
           lk target 0x1000000000000000000000000000000000000001
           lk test-gen Fixture --types unit,invariant,fuzz --force --validate --strict
           python3 - <<'PY'
@@ -2024,6 +1993,15 @@ jobs:
           assert report["summary"]["killed"] == 1, report
           assert report["mutation_score"] == 1.0, report
           PY
+
+      - name: Stop managed Anvil
+        if: always()
+        working-directory: /tmp/lowkey-fixture
+        run: |
+          set -euo pipefail
+          if [ -f .audit/anvil.json ]; then
+            lk lab network stop foundry-integration
+          fi
 
   test-generation-ecosystem-smoke:
     needs: foundry-toolchain
@@ -2309,6 +2287,12 @@ jobs:
         run: |
           rm -rf /tmp/lowkey-vyper-fixture
           mkdir -p /tmp/lowkey-vyper-fixture/contracts
+          cat > /tmp/lowkey-vyper-fixture/foundry.toml <<'EOF'
+          [profile.default]
+          src = "contracts"
+          out = "out"
+          solc_version = "0.8.20"
+          EOF
           cat > /tmp/lowkey-vyper-fixture/contracts/Counter.vy <<'EOF'
           #pragma version ^0.4.3
 
@@ -2322,17 +2306,19 @@ jobs:
           def set_count(next_value: uint256):
               self.count = next_value
           EOF
-      - name: Start Anvil
+      - name: Start identity-verified managed Anvil
+        working-directory: /tmp/lowkey-vyper-fixture
         run: |
-          anvil --silent > /tmp/lowkey-vyper-anvil.log 2>&1 &
-          for i in $(seq 1 20); do
-            if cast chain-id --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1; then
-              exit 0
-            fi
-            sleep 0.2
-          done
-          cat /tmp/lowkey-vyper-anvil.log
-          exit 1
+          set -euo pipefail
+          lk lab network create --name vyper-ci | tee /tmp/lowkey-vyper-managed-network.txt
+          RPC="$(sed -n 's/^RPC[[:space:]]*:[[:space:]]*//p' /tmp/lowkey-vyper-managed-network.txt)"
+          test -n "$RPC"
+          lk lab network status vyper-ci | tee /tmp/lowkey-vyper-managed-network-status.txt
+          grep -q 'Process owned : yes' /tmp/lowkey-vyper-managed-network-status.txt
+          grep -q 'RPC healthy   : yes' /tmp/lowkey-vyper-managed-network-status.txt
+          grep -q 'Genesis match : yes' /tmp/lowkey-vyper-managed-network-status.txt
+          test "$(cast chain-id --rpc-url "$RPC")" = "31337"
+          echo "LOWKEY_RPC_URL=$RPC" >> "$GITHUB_ENV"
       - name: Exercise Vyper walkthrough
         working-directory: /tmp/lowkey-vyper-fixture
         env:
@@ -2355,8 +2341,8 @@ jobs:
           PY
           )
           test -n "$TARGET"
-          cast code "$TARGET" --rpc-url http://127.0.0.1:8545 | grep -Eq '^0x[0-9a-fA-F]+$'
-          cast call "$TARGET" 'count()(uint256)' --rpc-url http://127.0.0.1:8545
+          cast code "$TARGET" --rpc-url "$LOWKEY_RPC_URL" | grep -Eq '^0x[0-9a-fA-F]+$'
+          cast call "$TARGET" 'count()(uint256)' --rpc-url "$LOWKEY_RPC_URL"
           lk break --function increment --rounds 1 | tee /tmp/lowkey-vyper-break.txt
           grep -q 'Backend : evm' /tmp/lowkey-vyper-break.txt
           grep -q 'Language: vyper' /tmp/lowkey-vyper-break.txt
@@ -2376,6 +2362,15 @@ jobs:
           PY
           lk status
           lk context
+
+      - name: Stop managed Vyper Anvil
+        if: always()
+        working-directory: /tmp/lowkey-vyper-fixture
+        run: |
+          set -euo pipefail
+          if [ -f .audit/anvil.json ]; then
+            lk lab network stop vyper-ci
+          fi
 
   verification-live-foundry:
     runs-on: ubuntu-latest

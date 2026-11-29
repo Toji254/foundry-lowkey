@@ -8,10 +8,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
+from _managed_test_lab import managed_test_lab
 
-RPC = os.environ.get("LOWKEY_RPC_URL", "http://127.0.0.1:8545")
-ANVIL_KEY0 = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+RPC = None
+DEPLOYER_ADDRESS = None
 
 SOURCE = """// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
@@ -51,12 +53,58 @@ contract FallbackAccessTarget {
     }
 }
 
+struct TupleLevel0 { uint256 value; }
+struct TupleLevel1 { TupleLevel0 inner; }
+struct TupleLevel2 { TupleLevel1 inner; }
+struct TupleLevel3 { TupleLevel2 inner; }
+struct TupleLevel4 { TupleLevel3 inner; }
+struct TupleLevel5 { TupleLevel4 inner; }
+struct TupleLevel6 { TupleLevel5 inner; }
+struct TupleLevel7 { TupleLevel6 inner; }
+struct TupleLevel8 { TupleLevel7 inner; }
+struct TupleLevel9 { TupleLevel8 inner; }
+struct TupleLevel10 { TupleLevel9 inner; }
+struct TupleLevel11 { TupleLevel10 inner; }
+
+contract UnsupportedNestedTupleTarget {
+    uint256 public value;
+
+    function deposit(TupleLevel11 calldata input) external payable {
+        input;
+        value += msg.value;
+    }
+
+    function withdraw() external {
+        value += 1;
+    }
+}
+
 contract AddressArraySetupTarget {
     mapping(address => uint256) public balances;
 
     function deposit(address[] calldata recipients) external payable {
         require(recipients.length > 0, "NO_RECIPIENTS");
         for (uint256 i; i < recipients.length; ++i) {
+            balances[recipients[i]] += msg.value;
+        }
+    }
+
+    function withdraw() external {
+        uint256 amount = balances[msg.sender];
+        require(amount > 0, "NO_BALANCE");
+        balances[msg.sender] = 0;
+        (bool sent,) = payable(msg.sender).call{value: amount}("");
+        require(sent, "SEND_FAILED");
+    }
+
+    receive() external payable {}
+}
+
+contract FixedArraySetupTarget {
+    mapping(address => uint256) public balances;
+
+    function deposit(address[2] calldata recipients) external payable {
+        for (uint256 i; i < 2; ++i) {
             balances[recipients[i]] += msg.value;
         }
     }
@@ -138,6 +186,7 @@ contract USDCVault {
     constructor(address token) { asset = MockUSDC6(token); }
 
     function deposit(uint256 amount) external {
+        require(amount == 1_000_000, "SCALE_MISMATCH");
         require(asset.transferFrom(msg.sender, address(this), amount), "TRANSFER_IN");
         balances[msg.sender] += amount;
     }
@@ -194,6 +243,61 @@ contract MockNoMetadataToken {
     }
 }
 
+contract MockMalformedDecimalsToken {
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    fallback() external {
+        if (msg.sig == 0x313ce567) {
+            assembly {
+                mstore(0, 6)
+                return(1, 31)
+            }
+        }
+        revert("UNKNOWN_SELECTOR");
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        require(balanceOf[from] >= amount, "BALANCE");
+        require(allowance[from][msg.sender] >= amount, "ALLOWANCE");
+        balanceOf[from] -= amount;
+        balanceOf[to] += amount;
+        allowance[from][msg.sender] -= amount;
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        require(balanceOf[msg.sender] >= amount, "BALANCE");
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        return true;
+    }
+}
+
+contract MalformedDecimalsVault {
+    MockMalformedDecimalsToken public immutable asset;
+    mapping(address => uint256) public balances;
+
+    constructor(address token) { asset = MockMalformedDecimalsToken(token); }
+
+    function deposit(uint256 amount) external {
+        require(asset.transferFrom(msg.sender, address(this), amount), "TRANSFER_IN");
+        balances[msg.sender] += amount;
+    }
+
+    function withdraw() external {
+        uint256 amount = balances[msg.sender];
+        require(amount > 0, "NO_BALANCE");
+        balances[msg.sender] = 0;
+        require(asset.transfer(msg.sender, amount), "TRANSFER_OUT");
+    }
+}
+
 contract NoMetadataVault {
     MockNoMetadataToken public immutable asset;
     mapping(address => uint256) public balances;
@@ -229,7 +333,7 @@ def run(argv: list[str], cwd: Path, env: dict[str, str], timeout: int = 240) -> 
 def deploy(forge: str, root: Path, env: dict[str, str], contract: str, *args: str) -> str:
     output = run([
         forge, "create", f"src/P0Targets.sol:{contract}",
-        "--rpc-url", RPC, "--private-key", ANVIL_KEY0, "--broadcast", "--json",
+        "--rpc-url", RPC, "--unlocked", "--from", DEPLOYER_ADDRESS, "--broadcast", "--json",
         *(["--constructor-args", *args] if args else []),
     ], root, env)
     payload = json.loads(output.stdout)
@@ -288,6 +392,82 @@ def exercise(
         "campaign_report": report_path.name,
     }
 
+
+
+def exercise_unsupported_tuple_refusal(
+    lk: str,
+    root: Path,
+    env: dict[str, str],
+    address: str,
+    evidence_root: Path,
+) -> dict[str, object]:
+    """Execute a real target ABI rejection; no malformed call may be attempted."""
+    contract = "UnsupportedNestedTupleTarget"
+    run([lk, "target", "reset"], root, env)
+    run([lk, "target", contract, address], root, env)
+    result = subprocess.run(
+        [lk, "break", "--family", "accounting", "--function", "withdraw", "--rounds", "1"],
+        cwd=root, env=env, text=True, capture_output=True, timeout=180, check=False,
+    )
+    output = result.stdout + chr(10) + result.stderr
+    if result.returncode == 0:
+        raise AssertionError(
+            "Unsupported nested tuple was silently accepted; expected non-zero refusal.\n"
+            + output[-12000:]
+        )
+    if result.returncode != 2:
+        raise AssertionError(
+            f"Unsupported nested tuple refusal must exit 2, got {result.returncode}.\n"
+            + output[-12000:]
+        )
+    prefix = "REFUSAL: "
+    refusal_lines = [line.strip()[len(prefix):] for line in output.splitlines() if line.strip().startswith(prefix)]
+    if len(refusal_lines) != 1:
+        raise AssertionError(f"Expected exactly one machine-readable refusal, found {len(refusal_lines)}.\n{output[-12000:]}")
+    try:
+        refusal = json.loads(refusal_lines[0])
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"Refusal is not valid JSON: {refusal_lines[0]!r}") from exc
+    expected_fields = {"target", "family", "reason", "detail", "minimal_cmd", "backend"}
+    if set(refusal) != expected_fields:
+        raise AssertionError(f"Refusal fields mismatch: {sorted(refusal)}")
+    if (
+        refusal["target"].lower() != address.lower()
+        or refusal["family"] != "accounting"
+        or refusal["reason"] != "unsupported_abi"
+        or refusal["backend"] is not None
+        or "depth limit" not in refusal["detail"]
+        or "lk break" not in refusal["minimal_cmd"]
+    ):
+        raise AssertionError(f"Refusal does not identify the actual unsupported ABI: {refusal}")
+    if "SETUP_SUCCESS" in output or "Compiler run successful" in output:
+        raise AssertionError("Unsupported ABI unexpectedly generated/ran a harness.")
+    runs_dir = root / ".audit" / "break" / "runs"
+    reports = sorted(runs_dir.glob("*_campaign_*.json")) if runs_dir.is_dir() else []
+    if not reports:
+        raise AssertionError("Refused ABI experiment did not persist its campaign report.")
+    report = json.loads(reports[-1].read_text(encoding="utf-8"))
+    results = report.get("results") or []
+    if len(results) != 1 or results[0].get("status") != "BLOCKED":
+        raise AssertionError(f"Campaign report does not preserve the BLOCKED result: {report}")
+    if (results[0].get("detail") or {}).get("reason_code") != "unsupported_abi":
+        raise AssertionError(f"Campaign report reason code is incorrect: {report}")
+    destination = evidence_root / contract
+    destination.mkdir(parents=True, exist_ok=False)
+    shutil.copy2(reports[-1], destination / reports[-1].name)
+    (destination / "refusal.json").write_text(
+        json.dumps(refusal, indent=2, sort_keys=True) + chr(10), encoding="utf-8"
+    )
+    print(f"PASS: {contract} refused unsupported nested ABI with schema-valid reason and exit 2.")
+    return {
+        "contract": contract,
+        "status": "BLOCKED",
+        "reason_code": "unsupported_abi",
+        "exit_code": result.returncode,
+        "refusal": refusal,
+        "evidence_path": destination.as_posix(),
+        "campaign_report": reports[-1].name,
+    }
 
 def exercise_fallback_takeover(
     lk: str,
@@ -519,15 +699,133 @@ def exercise_fallback_takeover(
         "evidence_path": (destination / evidence_path.name).as_posix(),
     }
 
+
+def source_tree_fingerprint(repo_root: Path) -> dict[str, object]:
+    """Bind local evidence to the commit plus any intentional working-tree source edits."""
+    import hashlib
+
+    status = subprocess.check_output(
+        ["git", "status", "--porcelain=v1", "--untracked-files=all", "-z"],
+        cwd=repo_root,
+    )
+    diff = subprocess.check_output(
+        ["git", "diff", "--binary", "HEAD", "--"],
+        cwd=repo_root,
+    )
+    dirty_paths: list[str] = []
+    untracked_paths: list[str] = []
+    for record in status.decode("utf-8", errors="replace").split("\0"):
+        if not record:
+            continue
+        path = record[3:]
+        dirty_paths.append(path)
+        if record.startswith("??"):
+            untracked_paths.append(path)
+
+    digest = hashlib.sha256()
+    digest.update(b"LOWKEY-SOURCE-TREE-V1\0")
+    digest.update(status)
+    digest.update(b"\0TRACKED-DIFF\0")
+    digest.update(diff)
+    for path in sorted(untracked_paths):
+        source = repo_root / path
+        if source.is_file() and not source.is_symlink():
+            digest.update(b"\0UNTRACKED-FILE\0")
+            digest.update(path.encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(source.read_bytes())
+        elif source.is_symlink():
+            digest.update(b"\0UNTRACKED-SYMLINK\0")
+            digest.update(path.encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(str(source.readlink()).encode("utf-8"))
+    return {
+        "working_tree_dirty": bool(dirty_paths),
+        "working_tree_dirty_paths": sorted(dirty_paths),
+        "working_tree_sha256": digest.hexdigest(),
+    }
+
+
+def execute_mutation_kill(
+    forge: str,
+    root: Path,
+    env: dict[str, str],
+    harness: Path,
+    evidence_root: Path,
+    mutation_id: str,
+    old: str,
+    new: str,
+    expected_failure: str,
+) -> dict[str, object]:
+    original = harness.read_bytes()
+    text = original.decode("utf-8")
+    if text.count(old) != 1:
+        raise AssertionError(
+            f"{mutation_id}: expected exactly one mutation point, found {text.count(old)}"
+        )
+    if text.count('console2.log("SETUP_SUCCESS", setupSuccess);') != 1:
+        raise AssertionError(f"{mutation_id}: generated harness has no unique setup acceptance point")
+    mutated = text.replace(old, new, 1)
+    mutated = mutated.replace(
+        'console2.log("SETUP_SUCCESS", setupSuccess);',
+        'console2.log("SETUP_SUCCESS", setupSuccess);\n'
+        '        require(setupSuccess, "P0_SETUP_REQUIRED");',
+        1,
+    )
+    if mutated == text:
+        raise AssertionError(f"{mutation_id}: mutation did not change harness bytes")
+
+    mutation_dir = evidence_root / "mutations"
+    mutation_dir.mkdir(parents=True, exist_ok=True)
+    import hashlib
+    report: dict[str, object] = {
+        "mutation_id": mutation_id,
+        "harness": harness.name,
+        "original_sha256": hashlib.sha256(original).hexdigest(),
+        "mutated_sha256": hashlib.sha256(mutated.encode("utf-8")).hexdigest(),
+        "expected_failure": expected_failure,
+        "command": [
+            forge, "test", "--match-path", harness.relative_to(root).as_posix(),
+            "--fork-url", RPC, "--via-ir", "--optimize", "-vvv",
+        ],
+    }
+    try:
+        harness.write_text(mutated, encoding="utf-8")
+        result = subprocess.run(
+            report["command"],  # type: ignore[arg-type]
+            cwd=root, env=env, text=True, capture_output=True, timeout=240, check=False,
+        )
+        output = result.stdout + "\n" + result.stderr
+        report["exit_code"] = result.returncode
+        report["output_tail"] = output[-14000:]
+        report["killed"] = (
+            result.returncode != 0
+            and "P0_SETUP_REQUIRED" in output
+            and expected_failure in output
+            and "Compiler run successful" in output
+        )
+        if not report["killed"]:
+            raise AssertionError(
+                f"{mutation_id}: mutant was not killed by the expected runtime assertion. "
+                f"exit={result.returncode}; output tail:\n{output[-10000:]}"
+            )
+    finally:
+        harness.write_bytes(original)
+
+    report_path = mutation_dir / f"{mutation_id}.json"
+    report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + chr(10), encoding="utf-8")
+    return report
+
 def main() -> int:
+    global RPC, DEPLOYER_ADDRESS
     forge = shutil.which("forge")
     cast = shutil.which("cast") or str(Path.home() / ".foundry" / "bin" / "cast")
     lk = shutil.which("lk") or str(Path.home() / ".foundry" / "bin" / "lk")
     if not forge or not (Path(lk).is_file() or shutil.which(lk)) or not (Path(cast).is_file() or shutil.which(cast)):
-        raise AssertionError("forge or installed lk is unavailable")
-    forge_std = Path("/tmp/lowkey-fixture/lib/forge-std")
+        raise AssertionError("forge, cast or installed lk is unavailable")
+    forge_std = Path(os.environ.get("LOWKEY_FORGE_STD_PATH", "/tmp/lowkey-fixture/lib/forge-std"))
     if not forge_std.is_dir():
-        raise AssertionError(f"CI forge-std dependency is unavailable: {forge_std}")
+        raise AssertionError(f"forge-std dependency is unavailable: {forge_std}")
 
     install_manifest_path = Path.home() / ".lowkey" / "install-manifest.json"
     if not install_manifest_path.is_file():
@@ -535,6 +833,12 @@ def main() -> int:
     install_manifest = json.loads(install_manifest_path.read_text(encoding="utf-8"))
     installed_git_sha = install_manifest.get("git_sha")
     expected_git_sha = os.environ.get("GITHUB_SHA")
+    if not expected_git_sha:
+        sha_result = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=Path.cwd(),
+            text=True, capture_output=True, check=True,
+        )
+        expected_git_sha = sha_result.stdout.strip()
     if expected_git_sha and installed_git_sha != expected_git_sha:
         raise AssertionError(
             f"Installed Lowkey SHA does not match this workflow: "
@@ -542,52 +846,72 @@ def main() -> int:
         )
 
     env = os.environ.copy()
-    env["LOWKEY_RPC_URL"] = RPC
-    evidence_root = Path.cwd() / ".audit" / "p0-break-acceptance"
+    env.pop("LOWKEY_RPC_URL", None)
+    env.pop("FOUNDRY_ETH_RPC_URL", None)
+    run_id = os.environ.get("GITHUB_RUN_ID") or f"local-{uuid.uuid4().hex}"
+    evidence_root = Path.cwd() / ".audit" / "p0-break-acceptance" / run_id
     if evidence_root.exists():
-        shutil.rmtree(evidence_root)
-    evidence_root.mkdir(parents=True, exist_ok=True)
-    try:
-        with tempfile.TemporaryDirectory(prefix="lowkey-p0-break-e2e-") as temp:
-            root = Path(temp).resolve()
-            (root / "src").mkdir()
-            (root / "lib").mkdir()
-            (root / "lib" / "forge-std").symlink_to(forge_std, target_is_directory=True)
-            (root / "foundry.toml").write_text(
-                '[profile.default]\n'
-                'src = "src"\n'
-                'test = "test"\n'
-                'out = "out"\n'
-                'libs = ["lib"]\n'
-                'solc_version = "0.8.20"\n',
-                encoding="utf-8",
-            )
-            (root / "src" / "P0Targets.sol").write_text(SOURCE, encoding="utf-8")
+        raise AssertionError(f"Refusing to overwrite existing P0 evidence: {evidence_root}")
+    evidence_root.mkdir(parents=True, exist_ok=False)
+
+    with tempfile.TemporaryDirectory(prefix="lowkey-p0-break-e2e-") as temp:
+        root = Path(temp).resolve()
+        (root / "src").mkdir()
+        (root / "lib").mkdir()
+        (root / "lib" / "forge-std").symlink_to(forge_std, target_is_directory=True)
+        (root / "foundry.toml").write_text(
+            """[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.20"
+""",
+            encoding="utf-8",
+        )
+        (root / "src" / "P0Targets.sol").write_text(SOURCE, encoding="utf-8")
+
+        with managed_test_lab(lk, cast, root, env, "p0-acceptance") as lab:
+            RPC = lab.rpc_url
+            DEPLOYER_ADDRESS = lab.deployer
+            env = lab.env
             run([forge, "build"], root, env)
 
             array_target = deploy(forge, root, env, "AddressArraySetupTarget")
+            fixed_array_target = deploy(forge, root, env, "FixedArraySetupTarget")
+            unsupported_tuple_target = deploy(forge, root, env, "UnsupportedNestedTupleTarget")
             usdc = deploy(forge, root, env, "MockUSDC6")
             usdc_vault = deploy(forge, root, env, "USDCVault", usdc)
             usdt = deploy(forge, root, env, "MockUSDT6NoReturnReset")
             usdt_vault = deploy(forge, root, env, "USDTVault", usdt)
             no_metadata_token = deploy(forge, root, env, "MockNoMetadataToken")
             no_metadata_vault = deploy(forge, root, env, "NoMetadataVault", no_metadata_token)
+            malformed_token = deploy(forge, root, env, "MockMalformedDecimalsToken")
+            malformed_vault = deploy(forge, root, env, "MalformedDecimalsVault", malformed_token)
             attacker = "0xBEEF000000000000000000000000000000000042"
             run([
                 cast, "send", usdt, "primeAllowance(address,address,uint256)",
                 attacker, usdt_vault, "1",
-                "--rpc-url", RPC, "--private-key", ANVIL_KEY0,
+                "--rpc-url", RPC, "--unlocked", "--from", DEPLOYER_ADDRESS,
             ], root, env)
 
             cases = []
             cases.append(exercise(lk, root, env, "AddressArraySetupTarget", array_target, [
                 "SETUP_SUCCESS true",
             ], evidence_root))
+            cases.append(exercise(lk, root, env, "FixedArraySetupTarget", fixed_array_target, [
+                "SETUP_SUCCESS true",
+            ], evidence_root))
+            tuple_refusal = exercise_unsupported_tuple_refusal(
+                lk, root, env, unsupported_tuple_target, evidence_root
+            )
             cases.append(exercise(lk, root, env, "USDCVault", usdc_vault, [
                 "SETUP_SUCCESS true",
                 "ASSET_GETTER_DISCOVERED true",
                 "ASSET_DECIMALS_VERIFIED true",
+                "ASSET_DECIMALS_SOURCE erc20.decimals()",
                 "ASSET_DECIMALS 6",
+                "ASSET_DECIMALS_SCALE 1000000",
                 "TOKEN_FUNDING_AMOUNT 1000000",
                 "TOKEN_APPROVAL_ATTEMPTED true",
                 "TOKEN_APPROVAL_SUCCESS true",
@@ -596,7 +920,9 @@ def main() -> int:
                 "SETUP_SUCCESS true",
                 "ASSET_GETTER_DISCOVERED true",
                 "ASSET_DECIMALS_VERIFIED true",
+                "ASSET_DECIMALS_SOURCE erc20.decimals()",
                 "ASSET_DECIMALS 6",
+                "ASSET_DECIMALS_SCALE 1000000",
                 "TOKEN_FUNDING_AMOUNT 1000000",
                 "TOKEN_APPROVAL_ATTEMPTED true",
                 "TOKEN_APPROVAL_RESET_ATTEMPTED true",
@@ -607,42 +933,110 @@ def main() -> int:
                 "ASSET_GETTER_DISCOVERED true",
                 "ASSET_DECIMALS_VERIFIED false",
                 "ASSET_DECIMALS_FALLBACK_18 true",
+                "ASSET_DECIMALS_SOURCE fallback_18_unverified",
                 "ASSET_DECIMALS 18",
+                "ASSET_DECIMALS_SCALE 1000000000000000000",
                 "TOKEN_FUNDING_AMOUNT 1000000000000000000",
                 "TOKEN_APPROVAL_ATTEMPTED true",
                 "TOKEN_APPROVAL_SUCCESS true",
             ], evidence_root))
+            cases.append(exercise(lk, root, env, "MalformedDecimalsVault", malformed_vault, [
+                "SETUP_SUCCESS true",
+                "ASSET_GETTER_DISCOVERED true",
+                "ASSET_DECIMALS_VERIFIED false",
+                "ASSET_DECIMALS_FALLBACK_18 true",
+                "ASSET_DECIMALS_SOURCE fallback_18_unverified",
+                "ASSET_DECIMALS 18",
+                "ASSET_DECIMALS_SCALE 1000000000000000000",
+                "TOKEN_FUNDING_AMOUNT 1000000000000000000",
+            ], evidence_root))
             cases.append(exercise_fallback_takeover(
                 lk, cast, forge, root, env, evidence_root
             ))
-        if (
-            len(cases) != 5
-            or any(case.get("status") not in {"OBSERVED", "BREAK", "SIMULATED_BREAK"} for case in cases)
-            or cases[-1].get("status") != "SIMULATED_BREAK"
-            or cases[-1].get("control_gate") != "passed"
-            or cases[-1].get("confirmation_eligible") is not False
-            or not cases[-1].get("snapshot_restored")
-        ):
-            raise AssertionError(f"P0 acceptance did not observe all five cases: {cases}")
-        report = {
-            "gate": "P0 installed-lk break acceptance",
-            "status": "PASS",
-            "source_sha": expected_git_sha,
-            "installed_git_sha": installed_git_sha,
-            "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
-            "expected_case_count": 5,
-            "observed_case_count": len(cases),
-            "cases": cases,
-        }
-        (evidence_root / "report.json").write_text(
-            json.dumps(report, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        print(json.dumps(report, indent=2, sort_keys=True))
-        print("PASS: four accounting acceptance cases and the matched-control Fallback takeover simulation passed.")
-    finally:
-        # Do not leave the CI runner's global target pointed at a temporary deployment.
-        subprocess.run([lk, "target", "reset"], env=env, text=True, capture_output=True, check=False)
+
+            archive_dir = root / ".audit" / "break" / "harnesses"
+            test_dir = root / "test" / ".lowkey"
+            test_dir.mkdir(parents=True, exist_ok=True)
+            usdc_archives = list(archive_dir.glob("Lowkey_Break_USDCVault_withdraw_accounting_*.t.sol"))
+            usdt_archives = list(archive_dir.glob("Lowkey_Break_USDTVault_withdraw_accounting_*.t.sol"))
+            if len(usdc_archives) != 1 or len(usdt_archives) != 1:
+                raise AssertionError(
+                    f"Expected one archived USDC/USDT harness, got {len(usdc_archives)} and {len(usdt_archives)}"
+                )
+            usdc_harness = test_dir / usdc_archives[0].name
+            usdt_harness = test_dir / usdt_archives[0].name
+            shutil.copy2(usdc_archives[0], usdc_harness)
+            shutil.copy2(usdt_archives[0], usdt_harness)
+            decimal_mutation = execute_mutation_kill(
+                forge, root, env, usdc_harness, evidence_root,
+                "P0-MUT-DECIMAL-SCALE",
+                "tokenFundingAmount = 10 ** assetDecimals;",
+                "tokenFundingAmount = 1e18;",
+                "SCALE_MISMATCH",
+            )
+            approval_mutation = execute_mutation_kill(
+                forge, root, env, usdt_harness, evidence_root,
+                "P0-MUT-BOOLEAN-ONLY-APPROVAL",
+                """        if (!ok) return false;
+        if (data.length == 0) return true;
+        if (data.length != 32) return false;
+        uint256 returned = abi.decode(data, (uint256));
+        return returned == 1;""",
+                """        if (!ok || data.length != 32) return false;
+        return abi.decode(data, (bool));""",
+                "P0_SETUP_REQUIRED",
+            )
+
+    if (
+        len(cases) != 7
+        or any(case.get("status") not in {"OBSERVED", "BREAK", "SIMULATED_BREAK"} for case in cases)
+        or cases[-1].get("status") != "SIMULATED_BREAK"
+        or cases[-1].get("control_gate") != "passed"
+        or cases[-1].get("confirmation_eligible") is not False
+        or not cases[-1].get("snapshot_restored")
+    ):
+        raise AssertionError(f"P0 acceptance did not observe all seven cases: {cases}")
+    tree_identity = source_tree_fingerprint(Path.cwd())
+    generated_harnesses = []
+    import hashlib
+    for harness_path in sorted(evidence_root.rglob("*.t.sol")):
+        generated_harnesses.append({
+            "path": harness_path.relative_to(evidence_root).as_posix(),
+            "sha256": hashlib.sha256(harness_path.read_bytes()).hexdigest(),
+        })
+    report = {
+        "gate": "P0 installed-lk break acceptance",
+        "status": "PASS",
+        "source_sha": expected_git_sha,
+        "installed_git_sha": installed_git_sha,
+        **tree_identity,
+        "generated_harnesses": generated_harnesses,
+        "toolchain": {
+            "forge": subprocess.check_output([forge, "--version"], text=True).strip(),
+            "cast": subprocess.check_output([cast, "--version"], text=True).strip(),
+            "lk": subprocess.check_output([lk, "--version"], cwd=Path.cwd(), env=env, text=True).strip(),
+        },
+        "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "expected_case_count": 7,
+        "observed_case_count": len(cases),
+        "managed_network": {
+            "session_id": lab.session_id,
+            "rpc_url": lab.rpc_url,
+            "chain_id": 31337,
+            "process_owned": True,
+            "rpc_healthy": True,
+            "genesis_match": True,
+        },
+        "refusal_cases": [tuple_refusal],
+        "mutations": [decimal_mutation, approval_mutation],
+        "cases": cases,
+    }
+    (evidence_root / "report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + chr(10),
+        encoding="utf-8",
+    )
+    print(json.dumps(report, indent=2, sort_keys=True))
+    print("PASS: dynamic/fixed ABI arrays, decimal-aware token setup, malformed metadata and matched-control semantic takeover passed.")
     return 0
 
 

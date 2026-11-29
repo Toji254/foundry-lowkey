@@ -219,6 +219,31 @@ class AttackResult:
             self.detail.setdefault("reason_code", fallback_codes[self.status])
 
 
+def _refusal_payload(
+    target: Target,
+    family: str | None,
+    reason: str,
+    detail: str,
+    function: str | None = None,
+) -> dict[str, Any]:
+    """Return the versioned prompt's canonical machine-readable Refusal shape."""
+    import shlex
+
+    command = "lk break"
+    if function:
+        command += " --function " + shlex.quote(function)
+    if family:
+        command += " --family " + shlex.quote(family)
+    return {
+        "target": str(target.address),
+        "family": family,
+        "reason": reason,
+        "detail": str(detail),
+        "minimal_cmd": command,
+        "backend": None,
+    }
+
+
 def _slug(value: str) -> str:
     safe = re.sub(r"[^A-Za-z0-9_]+", "_", str(value or "target"))
     safe = safe.strip("_") or "target"
@@ -1573,6 +1598,7 @@ def _render_repeat_test(
         bool assetReadOk = false;
         bool assetDecimalsVerified = false;
         uint256 assetDecimals = 0;
+        string memory assetDecimalsSource = "not_applicable";
         uint256 tokenFundingAmount = 1;
         bool tokenApprovalAttempted = false;
         bool tokenApprovalSuccess = false;
@@ -1590,6 +1616,7 @@ def _render_repeat_test(
         bool assetReadOk = false;
         bool assetDecimalsVerified = false;
         uint256 assetDecimals = 18;
+        string memory assetDecimalsSource = "fallback_18_unverified";
         uint256 tokenFundingAmount = 1e18;
         bool tokenApprovalAttempted = false;
         bool tokenApprovalSuccess = false;
@@ -1601,6 +1628,7 @@ def _render_repeat_test(
             if (assetReadOk) {{
                 assetToken = abi.decode(data, (address));
                 assetReadOk = assetToken != address(0) && assetToken.code.length > 0;
+                if (!assetReadOk) assetDecimalsSource = "asset_unavailable_fallback_18";
             }}
         }}
         uint256 attackerTokenBefore = 0;
@@ -1618,6 +1646,7 @@ def _render_repeat_test(
                 if (reportedDecimals <= 77) {{
                     assetDecimals = reportedDecimals;
                     assetDecimalsVerified = true;
+                    assetDecimalsSource = "erc20.decimals()";
                     tokenFundingAmount = 10 ** assetDecimals;
                 }}
             }}
@@ -1752,7 +1781,9 @@ contract LowkeyBreakRepeat is Test {{
         console2.log("TOKEN_APPROVAL_SUCCESS", tokenApprovalSuccess);
         console2.log("ASSET_DECIMALS_VERIFIED", assetDecimalsVerified);
         console2.log("ASSET_DECIMALS_FALLBACK_18", assetReadOk && !assetDecimalsVerified);
+        console2.log("ASSET_DECIMALS_SOURCE", assetDecimalsSource);
         console2.log("ASSET_DECIMALS", assetDecimals);
+        console2.log("ASSET_DECIMALS_SCALE", 10 ** assetDecimals);
         console2.log("TOKEN_FUNDING_AMOUNT", tokenFundingAmount);
         console2.log("TOTAL_ATTACKER_TOKEN_GAIN", totalTokenGain);
         console2.log("TOTAL_TARGET_TOKEN_OUTFLOW", totalTargetTokenOutflow);
@@ -2203,6 +2234,7 @@ def _render_reentrancy_test(
         bool assetReadOk = false;
         bool assetDecimalsVerified = false;
         uint256 assetDecimals = 0;
+        string memory assetDecimalsSource = "not_applicable";
         uint256 tokenFundingAmount = 1;
         bool tokenApprovalAttempted = false;
         bool tokenApprovalSuccess = false;
@@ -2213,6 +2245,7 @@ def _render_reentrancy_test(
         bool assetReadOk = false;
         bool assetDecimalsVerified = false;
         uint256 assetDecimals = 18;
+        string memory assetDecimalsSource = "fallback_18_unverified";
         uint256 tokenFundingAmount = 1e18;
         bool tokenApprovalAttempted = false;
         bool tokenApprovalSuccess = false;
@@ -2224,6 +2257,7 @@ def _render_reentrancy_test(
             if (assetReadOk) {{
                 assetToken = abi.decode(assetData, (address));
                 assetReadOk = assetToken != address(0) && assetToken.code.length > 0;
+                if (!assetReadOk) assetDecimalsSource = "asset_unavailable_fallback_18";
             }}
         }}
         if (assetReadOk) {{
@@ -2235,6 +2269,7 @@ def _render_reentrancy_test(
                 if (reportedDecimals <= 77) {{
                     assetDecimals = reportedDecimals;
                     assetDecimalsVerified = true;
+                    assetDecimalsSource = "erc20.decimals()";
                     tokenFundingAmount = 10 ** assetDecimals;
                 }}
             }}
@@ -2481,7 +2516,9 @@ contract LowkeyBreakReentrancy is Test {{
         console2.log("SETUP_FUNCTION_DISCOVERED", {str(bool(setup_signature)).lower()});
         console2.log("ASSET_DECIMALS_VERIFIED", assetDecimalsVerified);
         console2.log("ASSET_DECIMALS_FALLBACK_18", assetReadOk && !assetDecimalsVerified);
+        console2.log("ASSET_DECIMALS_SOURCE", assetDecimalsSource);
         console2.log("ASSET_DECIMALS", assetDecimals);
+        console2.log("ASSET_DECIMALS_SCALE", 10 ** assetDecimals);
         console2.log("TOKEN_FUNDING_AMOUNT", tokenFundingAmount);
         console2.log("ATTACKER_TOKEN_RECEIVED", tokenReceived);
         console2.log("TARGET_TOKEN_LOSS", targetTokenLoss);
@@ -3202,8 +3239,16 @@ def _run_family(host, config, rpc: str, target: Target, fn: dict[str, Any], fami
                 host, config, target, setup_function, setup_params, asset_signature
             )
         except ValueError as error:
-            return AttackResult(family, target.contract, target.address, signature, "BLOCKED", str(error),
-                                detail={"reason_code": "unsupported_abi"})
+            reason = str(error)
+            return AttackResult(
+                family, target.contract, target.address, signature, "BLOCKED", reason,
+                detail={
+                    "reason_code": "unsupported_abi",
+                    "refusal": _refusal_payload(
+                        target, family, "unsupported_abi", reason, signature
+                    ),
+                },
+            )
         except Exception as error:
             return AttackResult(
                 family, target.contract, target.address, signature, "BLOCKED",
@@ -4906,6 +4951,9 @@ def run(config, args=None, host=None):
                         print(f"            Basis: {'; '.join(basis)}")
                         if result.evidence_path:
                             print(f"            Evidence: {result.evidence_path}")
+                        refusal = (result.detail or {}).get("refusal")
+                        if isinstance(refusal, dict):
+                            print("            REFUSAL: " + json.dumps(refusal, sort_keys=True))
 
                         if result.break_condition:
                             evidence = _record_break(host, result)
@@ -4973,7 +5021,7 @@ def run(config, args=None, host=None):
             print("Conclusion: INCOMPLETE — blocked/invalid/timeout probes mean this run cannot establish safety.")
         else:
             print("Conclusion: no concrete break condition was reached in this campaign; this is not a safety proof.")
-        return 0
+        return 2 if incomplete else 0
     except KeyboardInterrupt:
         summary = {
             "mode": "interrupted",

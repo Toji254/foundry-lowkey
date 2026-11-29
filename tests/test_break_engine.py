@@ -524,6 +524,10 @@ class BreakEngineTests(unittest.TestCase):
         )
         self.assertIn('abi.encodeWithSignature("decimals()")', body)
         self.assertIn("tokenFundingAmount = 10 ** assetDecimals", body)
+        self.assertIn('assetDecimalsSource = "erc20.decimals()";', body)
+        self.assertIn('assetDecimalsSource = "fallback_18_unverified";', body)
+        self.assertIn('console2.log("ASSET_DECIMALS_SOURCE", assetDecimalsSource);', body)
+        self.assertIn('console2.log("ASSET_DECIMALS_SCALE", 10 ** assetDecimals);', body)
         self.assertIn("ASSET_DECIMALS_VERIFIED", body)
         self.assertIn("_lowkeySafeApprove(assetToken, TARGET", body)
         self.assertIn("return _lowkeyApproveCall(token, spender, amount);", body)
@@ -546,6 +550,9 @@ class BreakEngineTests(unittest.TestCase):
         )
         self.assertIn('abi.encodeWithSignature("decimals()")', body)
         self.assertIn("tokenFundingAmount = 10 ** assetDecimals", body)
+        self.assertIn('assetDecimalsSource = "erc20.decimals()";', body)
+        self.assertIn('console2.log("ASSET_DECIMALS_SOURCE", assetDecimalsSource);', body)
+        self.assertIn('console2.log("ASSET_DECIMALS_SCALE", 10 ** assetDecimals);', body)
         self.assertIn("deal(assetToken, address(hostile), tokenFundingAmount)", body)
         self.assertIn("hostile.safeApproveToken(assetToken, TARGET", body)
         self.assertIn('abi.encodeWithSignature("deposit(uint256)", tokenFundingAmount)', body)
@@ -1560,6 +1567,78 @@ SECOND_RETURNDATA_LENGTH 0
                     self.assertEqual(result.detail["reason_code"], "abi_discovery_failed")
                     self.assertIn("ABI provider unavailable", result.detail["error"])
 
+
+    def test_unsupported_recursive_setup_abi_emits_canonical_refusal(self):
+        import random
+        import tempfile
+        from unittest.mock import patch
+
+        nested = {"type": "uint256"}
+        for _ in range(12):
+            nested = {"type": "tuple", "components": [nested]}
+        setup = {
+            "type": "function",
+            "name": "deposit",
+            "inputs": [nested],
+            "outputs": [],
+            "stateMutability": "nonpayable",
+        }
+        withdraw = {
+            "type": "function",
+            "name": "withdraw",
+            "inputs": [],
+            "outputs": [],
+            "stateMutability": "nonpayable",
+        }
+
+        class Context:
+            def __init__(self, root):
+                self.root = root
+
+            def foundry_project_root(self):
+                return self.root
+
+        class Host:
+            def __init__(self, root):
+                self.audit_context = Context(root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = break_engine.Target("UnsupportedTupleVault", "0x" + "1" * 40)
+            with patch.object(
+                break_engine, "_encode_call", return_value=("0x1234", None)
+            ), patch.object(
+                break_engine, "_discover_functions", return_value=[setup, withdraw]
+            ):
+                result = break_engine._run_family(
+                    Host(tmp),
+                    {},
+                    "http://127.0.0.1:8545",
+                    target,
+                    withdraw,
+                    "accounting",
+                    {},
+                    random.Random(1),
+                    {
+                        "root": str(tmp),
+                        "stacks": ["foundry"],
+                        "native": {"forge": True},
+                        "manifests": {"foundry": True},
+                    },
+                )
+
+        self.assertEqual(result.status, "BLOCKED")
+        self.assertEqual(result.detail["reason_code"], "unsupported_abi")
+        refusal = result.detail["refusal"]
+        self.assertEqual(
+            set(refusal),
+            {"target", "family", "reason", "detail", "minimal_cmd", "backend"},
+        )
+        self.assertEqual(refusal["target"], target.address)
+        self.assertEqual(refusal["family"], "accounting")
+        self.assertEqual(refusal["reason"], "unsupported_abi")
+        self.assertIn("depth limit", refusal["detail"])
+        self.assertIn("lk break", refusal["minimal_cmd"])
+        self.assertIsNone(refusal["backend"])
 
     def test_solidity_language_support_is_not_pattern_relevance(self):
         self.assertEqual(

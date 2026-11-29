@@ -1,16 +1,16 @@
 # Lowkey capability ledger
 
-**Ledger reconciled:** 2026-11-25.  
-**Integration head reviewed:** `4f3947d0072d0bf7659816aeb34ed7c6dc53ea43`.  
-**Forensic AST candidate:** `8498eaac731548001176e8cc56c0c0f378dc803f`; its 12/12 exact-head CI remains historical evidence. It is now diverged from integration: 4 commits ahead and 73 behind, with merge base `f01383b5cbdd6fb194eae067ee45a58cfc4a2cdb`; do not merge this branch wholesale.  
+**Ledger reconciled:** 2026-11-25.
+**Integration head reviewed:** `4f3947d0072d0bf7659816aeb34ed7c6dc53ea43`.
+**Forensic AST candidate:** `8498eaac731548001176e8cc56c0c0f378dc803f`; its 12/12 exact-head CI remains historical evidence. It is now diverged from integration: 4 commits ahead and 73 behind, with merge base `f01383b5cbdd6fb194eae067ee45a58cfc4a2cdb`; do not merge this branch wholesale.
 
 
 This ledger separates implementation, isolated component coverage, installed-command acceptance, behavioural phase acceptance, and real-deployment proof. A command, generated string, compile-only harness, or green unrelated CI job is not evidence of a completed family.
 
-**Integration branch:** `integration-test-drive`  
-**P0 baseline:** `0d13d33b91c1c2c7c82ad6f37fa7eb8f6d3f814c`  
-**P0 full integration CI:** [run 7442](https://github.com/Toji254/foundry-lowkey/actions/runs/42163749361), on `0d13d33b91c1c2c7c82ad6f37fa7eb8f6d3f814c`, completed with all 10 jobs successful.  
-**P0 latest installed-CLI acceptance:** [run 7485](https://github.com/Toji254/foundry-lowkey/actions/runs/42363585120), on the P1 feature branch before the renderer checksum fix; the dedicated P0 acceptance job passed. The full run remains separate from the P0 job result.  
+**Integration branch:** `integration-test-drive`
+**P0 baseline:** `0d13d33b91c1c2c7c82ad6f37fa7eb8f6d3f814c`
+**P0 full integration CI:** [run 7442](https://github.com/Toji254/foundry-lowkey/actions/runs/42163749361), on `0d13d33b91c1c2c7c82ad6f37fa7eb8f6d3f814c`, completed with all 10 jobs successful.
+**P0 latest installed-CLI acceptance:** [run 7485](https://github.com/Toji254/foundry-lowkey/actions/runs/42363585120), on the P1 feature branch before the renderer checksum fix; the dedicated P0 acceptance job passed. The full run remains separate from the P0 job result.
 **P1 integration PR:** [PR 64](https://github.com/Toji254/foundry-lowkey/pull/64) merged into integration-test-drive on 2026-11-15. Its paired reentrancy, frozen-control, mutation, and funded Anvil reproof acceptance is retained in the integration branch; target authenticity remains fixture-scoped.
 
 | Capability | Current status | Evidence and limits |
@@ -84,7 +84,7 @@ P1 is accepted for its defined fixture scope and is merged through PR 64. No HUM
 
 ## Attack-family strategy engine and chain composition (feature branch)
 
-**Implementation branch:** feat/attack-family-chain-engine-20261116  
+**Implementation branch:** feat/attack-family-chain-engine-20261116
 **Base:** P2 candidate PR 69 head 1425fdf4de92ddc93176b3f3651087ff2a03f36e; this branch does not modify integration-test-drive or master.
 
 The new lowkey/attack_engine.py provides:
@@ -115,7 +115,7 @@ P3.1 adds ten data-driven ArchetypePack records, a bounded deterministic source 
 
 ## 2026-11-25 integration reconciliation
 
-**Reviewed integration head:** \`4f3947d0072d0bf7659816aeb34ed7c6dc53ea43\`.  
+**Reviewed integration head:** \`4f3947d0072d0bf7659816aeb34ed7c6dc53ea43\`.
 **Boundary:** merge history and source registration are not feature acceptance. Each acceptance statement remains limited to its named evidence and fixture.
 
 ### Verified integration merges since the 2026-11-22 snapshot
@@ -155,7 +155,7 @@ The integration head is \`4f3947d0072d0bf7659816aeb34ed7c6dc53ea43\`. The forens
 
 ## 2026-11-22 reconciliation snapshot
 
-**Historical integration head reviewed on 2026-11-22:** `f01383b5cbdd6fb194eae067ee45a58cfc4a2cdb`.  
+**Historical integration head reviewed on 2026-11-22:** `f01383b5cbdd6fb194eae067ee45a58cfc4a2cdb`.
 **Ledger purpose:** distinguish merged capabilities, branch-only evidence, open integration candidates, and remaining limitations. Historical statements above that conflict with this snapshot are superseded by the status updates below.
 
 ### AST declaration and storage-reference acceptance
@@ -323,3 +323,23 @@ Proposed and not yet supported: oracle_dependent, restaking, intent_solver, erc4
 ### Current phase
 
 P0 IN PROGRESS. Correct the disposable E2E network lifecycle, preserve fixture deployer reproducibility without persisting keys, then add fixed-array E2E, malformed decimals and two executable mutation-kill cases.
+
+## P0 implementation checkpoint — local acceptance complete, exact-SHA CI pending
+
+Measured at commit `75e5d79251798057df7141b56608626e816f048e` on 2026-11-29. This section records the current implementation, not an overall Godmode completion claim.
+
+| P0 capability | State | Executed evidence |
+|---|---|---|
+| Managed local E2E network ownership | `partial` | `scripts/_managed_test_lab.py`; P0 report verifies the created session ID, dynamic RPC, chain 31337, process ownership, RPC health and genesis match; teardown verifies the matching session ID |
+| ABI-driven dynamic `address[]` setup | `partial` | P0 report case `AddressArraySetupTarget`; compiled generated harness, canonical selector and dynamic offset/length checked; attacker actor patched into setup calldata; positive entitlement before withdrawal |
+| ABI-driven fixed `address[2]` setup | `partial` | P0 report case `FixedArraySetupTarget`; generated calldata has exactly two words and attacker recipient is patched |
+| Decimal-aware token funding and metadata provenance | `partial` | USDC six-decimal positive; missing and 31-byte malformed metadata explicitly identified as unverified `fallback_18_unverified`; source and scale emitted |
+| Optional-return approval compatibility | `partial` | USDT-like no-return token and zero-reset path executed; positive true return plus false, malformed and reverted negative tests |
+| ERC-777 receiving actor | `partial` | ERC-1820 registration and actual `tokensReceived` callback fixture |
+| ERC-1155 receiving actor | `partial` | Actual single and batch callback plus ERC-165 fixture |
+| ERC-721 receiving actor | `partial` | Actual `onERC721Received` fixture |
+| Unsupported ABI refusal | `partial` | Deployed 12-level nested tuple target rejected; schema-valid six-field refusal, `unsupported_abi`, campaign `BLOCKED`, command exit 2 |
+| Decimal scaling mutation resistance | `partial` | Real generated harness mutated from `10 ** assetDecimals` to `1e18`; compile succeeded and USDC fixture killed it with `SCALE_MISMATCH` |
+| Safe approval mutation resistance | `partial` | Real generated harness changed to boolean-only return decoding; compile succeeded and no-return fixture killed it at setup |
+
+**Local gate:** PASS. P0 E2E report: `.audit/p0-break-acceptance/local-f15099a41f3a4ecaa57be8db6e65f747/report.json` (working-tree SHA-256 `eb274f4c5d9ce8b5790a0bde1f5a156ec6df06e8570948ac9e1d887b3f39436a`, `6 generated harness hashes). Full Python suite: `Ran 2869 tests in 79.363s`, `OK (skipped=1)`. Exact branch-head GitHub Actions has not yet run for this candidate, so P0 remains `partial` until CI and integration checks pass. See `docs/execution-journal.md`.

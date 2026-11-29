@@ -203,6 +203,36 @@ contract LowkeySafeApproveFixture {
     }
 }
 
+contract MockFalseApprovalFixture {
+    function approve(address, uint256) external pure returns (bool) {
+        return false;
+    }
+}
+
+contract MockMalformedApprovalFixture {
+    fallback() external {
+        assembly {
+            mstore(0, 1)
+            return(31, 1)
+        }
+    }
+}
+
+contract MockRevertingApprovalFixture {
+    function approve(address, uint256) external pure returns (bool) {
+        revert("APPROVE_REVERTED");
+    }
+}
+
+contract MockTrueApprovalFixture {
+    mapping(address => uint256) public allowance;
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[spender] = amount;
+        return true;
+    }
+}
+
 contract P0CompatibilityAcceptance {
     function test_optional_return_approval_resets_existing_allowance() external {
         MockUSDTNoReturnFixture token = new MockUSDTNoReturnFixture();
@@ -210,6 +240,40 @@ contract P0CompatibilityAcceptance {
         probe.prime(address(token), address(probe), 7);
         probe.safeApprove(address(token), address(probe), 99);
         require(token.allowance(address(probe), address(probe)) == 99, "RESET_RETRY_FAILED");
+    }
+
+    function test_boolean_true_approval_is_accepted() external {
+        MockTrueApprovalFixture token = new MockTrueApprovalFixture();
+        LowkeySafeApproveFixture probe = new LowkeySafeApproveFixture();
+        probe.safeApprove(address(token), address(probe), 99);
+        require(token.allowance(address(probe)) == 99, "TRUE_APPROVAL_REJECTED");
+    }
+
+    function test_boolean_false_approval_is_rejected() external {
+        MockFalseApprovalFixture token = new MockFalseApprovalFixture();
+        LowkeySafeApproveFixture probe = new LowkeySafeApproveFixture();
+        (bool ok,) = address(probe).call(abi.encodeWithSelector(
+            probe.safeApprove.selector, address(token), address(probe), 99
+        ));
+        require(!ok, "FALSE_APPROVAL_ACCEPTED");
+    }
+
+    function test_malformed_approval_return_is_rejected() external {
+        MockMalformedApprovalFixture token = new MockMalformedApprovalFixture();
+        LowkeySafeApproveFixture probe = new LowkeySafeApproveFixture();
+        (bool ok,) = address(probe).call(abi.encodeWithSelector(
+            probe.safeApprove.selector, address(token), address(probe), 99
+        ));
+        require(!ok, "MALFORMED_APPROVAL_ACCEPTED");
+    }
+
+    function test_reverted_approval_is_rejected() external {
+        MockRevertingApprovalFixture token = new MockRevertingApprovalFixture();
+        LowkeySafeApproveFixture probe = new LowkeySafeApproveFixture();
+        (bool ok,) = address(probe).call(abi.encodeWithSelector(
+            probe.safeApprove.selector, address(token), address(probe), 99
+        ));
+        require(!ok, "REVERTED_APPROVAL_ACCEPTED");
     }
 
     function test_optional_decimals_metadata_sets_six_decimal_funding_unit() external {

@@ -53,3 +53,106 @@ cat .audit/godmode-state.json
 sed -n '1,260p' docs/execution-journal.md
 
 Resume at P0-E2E-NETWORK after verifying actual SHA and dirty files. Do not restart discovery if Git state agrees. No task-owned process is left running.
+
+## P0 local acceptance checkpoint — 2026-11-29
+
+- Branch: `integration-test-drive`
+- Candidate code SHA: `75e5d79251798057df7141b56608626e816f048e`
+- P0 run: `.audit/p0-break-acceptance/local-f15099a41f3a4ecaa57be8db6e65f747/report.json`
+- P0 runner status: `PASS`; seven of seven execution scenarios observed.
+- Managed session: `cfc0ee51-f535-4d8c-840f-2244fd1d9118`, RPC `http://127.0.0.1:8546`, chain 31337; process-owned, RPC healthy, genesis matched; helper stopped the session and confirmed its session ID.
+- Report binds installed Lowkey SHA, current source tree SHA-256 `eb274f4c5d9ce8b5790a0bde1f5a156ec6df06e8570948ac9e1d887b3f39436a`, `6 generated harness SHA-256 records, and Forge/Cast/Lowkey versions.
+- Unsupported nested tuple: `BLOCKED`, reason `unsupported_abi`, canonical six-field refusal, CLI exit 2, no harness compiled.
+- Mutation `P0-MUT-DECIMAL-SCALE`: compiler succeeded; changing decimal scale to 1e18 was killed by `SCALE_MISMATCH`; Forge exit 1 is the expected mutant failure.
+- Mutation `P0-MUT-BOOLEAN-ONLY-APPROVAL`: compiler succeeded; boolean-only approval was killed by the no-return token; Forge exit 1 is the expected mutant failure.
+- Full Python regression: `Ran 2869 tests in 79.363s`, `OK (skipped=1)`.
+- P0 Foundry receiver/approval fixture command: `cd tests/fixtures/acceptance/p0-compatibility && forge test -vv`; last log: `/tmp/lowkey-godmode-p0-compatibility-final.log`; summary line: `Suite result: ok. 9 passed; 0 failed; 0 skipped; finished in 738.47µs (2.89ms CPU time)`.
+- Local proxy acceptance logs:
+  - `/tmp/lowkey-godmode-proxy-break.log`: `no explicit exit marker; inspect completed runner output`
+  - `/tmp/lowkey-godmode-proxy-beacon.log`: `no explicit exit marker; inspect completed runner output`
+  - `/tmp/lowkey-godmode-proxy-diamond.log`: `no explicit exit marker; inspect completed runner output`
+  - `/tmp/lowkey-godmode-proxy-sequential.log`: `no explicit exit marker; inspect completed runner output`
+
+- The earlier exact-HEAD CI run 10047 failed on the baseline SHA `56cb811d`; it is not evidence for this candidate. Managed-network migrations in P0, Foundry integration and Vyper integration have not yet been validated on a new CI run.
+- Branch-protection read remains unresolved (GitHub integration returned HTTP 403).
+- The user-owned pre-existing files `lowkey/source_explorer.py` and `tests/test_source_explorer.py` remain untouched and unstaged. User Anvil PID 59595 at `127.0.0.1:8545` remains untouched.
+
+### Exact next action
+
+1. Inspect and stage only the task-owned files listed in this journal; verify neither source-explorer file appears in the staged paths.
+2. Commit the P0 implementation on `integration-test-drive`, then push only `HEAD:integration-test-drive` (no force push).
+3. Inspect GitHub Actions for the exact new SHA. Require P0, Foundry integration, Vyper integration, Python, install/smoke and all required jobs to pass; fix all failures before calling P0 gate green.
+4. On exact-SHA CI pass, advance state to P1 and read the P1 renderer/control/freeze tests before changing them.
+
+Resume:
+```bash
+cd /home/rogue/foundry-lowkey
+test "$(git branch --show-current)" = integration-test-drive
+git rev-parse HEAD
+git status --short --branch
+cat .audit/godmode-state.json
+```
+
+
+## P0 revalidation after device reconnect — 2026-11-29
+
+The Lowkey Desktop Commander device reconnected. The live checkout was verified as
+integration-test-drive at 75e5d79251798057df7141b56608626e816f048e. The P0 changes
+were already present in the index. They were not present on the published branch yet.
+The existing source-explorer edits and a separate lab-orchestration work set were
+observed as unstaged/untracked and were deliberately excluded from this P0 change set.
+
+### Fresh isolated installation and P0 execution
+
+- Isolated HOME: /tmp/lowkey-godmode-home.MXSDnD; installed manifest SHA matches
+  the current branch HEAD. The normal user HOME installation was not overwritten.
+- Python compile check for the changed Lowkey and acceptance-runner modules: PASS, exit 0.
+- python3 scripts/p0-break-acceptance-e2e.py: PASS, exit 0.
+  Evidence: .audit/p0-break-acceptance/local-b09ba71e1269482e8afca27897de39c7/report.json.
+  Seven scenarios were observed: dynamic address[], fixed array, six-decimal USDC,
+  no-return/reset USDT, missing decimals metadata, malformed decimals metadata, and
+  controlled fallback access takeover. Nested tuple ABI was explicitly refused with
+  unsupported_abi, canonical refusal payload and exit 2.
+- P0-MUT-DECIMAL-SCALE: killed; expected SCALE_MISMATCH, Forge exit 1.
+- P0-MUT-BOOLEAN-ONLY-APPROVAL: killed; expected P0_SETUP_REQUIRED, Forge exit 1.
+- P0 Foundry fixture: cd tests/fixtures/acceptance/p0-compatibility && forge test -vv:
+  9 passed, 0 failed, 0 skipped.
+- The four proxy E2E runners were each executed on separate Lowkey-managed, disposable
+  Anvil sessions. proxy-break, proxy-sequential-control, proxy-beacon, and
+  proxy-diamond each exited 0. Their fixture-only findings remain SIMULATED_BREAK;
+  no live or deployment-level exploit claim is made.
+- Full working-tree regression:
+  python3 -m unittest discover -s tests -v: 2,870 tests, 1 skipped,
+  OK, exit 0. This run included the separately unstaged lab-orchestration and
+  source-explorer files that were present in the working tree; those files are not
+  part of the staged P0 change set.
+- Isolated lk --version and lk --h smoke: PASS; help contains the new lk break
+  description.
+- The user-owned Anvil PID previously recorded as 59595 was not present at recheck;
+  the managed test sessions stopped their own processes. No Anvil process remained.
+- .github/workflows/ci.yml parsed as YAML. actionlint was not installed locally.
+- GitHub Actions for the exact candidate SHA remains pending because these changes
+  have not yet been pushed.
+
+### Preserved working-tree boundary
+
+Do not stage or overwrite the separate lab-orchestration work files, the deployment
+network docs/install/network-manager/tests, or lowkey/source_explorer.py /
+tests/test_source_explorer.py. lowkey/lk.py has a staged P0 help addition and
+separate unstaged lab CLI changes; commit the index only. No broad git add or cleanup.
+
+### Exact next action
+
+    cd /home/rogue/foundry-lowkey
+    test "$(git branch --show-current)" = integration-test-drive
+    git status --short --branch
+    git diff --cached --check
+    git diff --cached --name-only
+    # Confirm none of the preservation-boundary paths are staged.
+    git commit -m "feat(godmode): complete P0 managed enabler acceptance"
+    git push origin HEAD:refs/heads/integration-test-drive
+
+Then inspect the new GitHub Actions run for the exact pushed SHA. Require P0,
+Foundry integration, Vyper integration, Python, install, CLI smoke and all required
+jobs to pass before setting P0 green and automatically starting P1. Do not touch
+master.

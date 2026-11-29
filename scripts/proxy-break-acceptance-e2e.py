@@ -13,13 +13,14 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from _managed_test_lab import managed_test_lab
 from typing import Any
 from urllib.parse import urlparse
 
-RPC = os.environ.get("LOWKEY_RPC_URL", "http://127.0.0.1:8545")
-ANVIL_KEY0 = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+RPC = None
+DEPLOYER_ADDRESS = None
 IMPLEMENTATION_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
-FORGE_STD = Path("/tmp/lowkey-fixture/lib/forge-std")
+FORGE_STD = Path(os.environ.get("LOWKEY_FORGE_STD_PATH", "/tmp/lowkey-fixture/lib/forge-std"))
 
 SOURCE = """// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
@@ -208,7 +209,7 @@ def deploy(
     output = run(
         [
             forge, "create", f"src/ProxyTargets.sol:{contract}",
-            "--rpc-url", RPC, "--private-key", ANVIL_KEY0, "--broadcast", "--json",
+            "--rpc-url", RPC, "--unlocked", "--from", DEPLOYER_ADDRESS, "--broadcast", "--json",
             *(["--constructor-args", *args] if args else []),
         ],
         root,
@@ -452,6 +453,7 @@ def rpc_storage(cast: str, root: Path, env: dict[str, str], proxy: str) -> str:
 
 
 def main() -> int:
+    global RPC, DEPLOYER_ADDRESS
     forge = shutil.which("forge") or str(Path.home() / ".foundry" / "bin" / "forge")
     cast = shutil.which("cast") or str(Path.home() / ".foundry" / "bin" / "cast")
     lk = shutil.which("lk") or str(Path.home() / ".foundry" / "bin" / "lk")
@@ -459,15 +461,6 @@ def main() -> int:
         raise AssertionError("forge, cast, or installed lk is unavailable")
     if not FORGE_STD.is_dir():
         raise AssertionError(f"CI forge-std dependency is unavailable: {FORGE_STD}")
-
-    parsed_rpc = urlparse(RPC)
-    if parsed_rpc.scheme not in {"http", "https"} or parsed_rpc.hostname not in {
-        "127.0.0.1", "localhost", "::1",
-    }:
-        raise AssertionError(
-            "Refusing to broadcast proxy fixtures to a non-loopback RPC. "
-            f"Expected localhost Anvil, received {parsed_rpc.hostname!r}."
-        )
 
     install_manifest_path = Path.home() / ".lowkey" / "install-manifest.json"
     if not install_manifest_path.is_file():
@@ -482,31 +475,31 @@ def main() -> int:
         )
 
     env = os.environ.copy()
-    env["LOWKEY_RPC_URL"] = RPC
-    env["FOUNDRY_ETH_RPC_URL"] = RPC
-    evidence_root = Path.cwd() / ".audit" / "proxy-break-acceptance"
-    if evidence_root.exists():
-        shutil.rmtree(evidence_root)
-    evidence_root.mkdir(parents=True, exist_ok=True)
-
-    try:
-        with tempfile.TemporaryDirectory(prefix="lowkey-proxy-break-e2e-") as temp:
-            root = Path(temp).resolve()
-            (root / "src").mkdir()
-            (root / "lib").mkdir()
-            (root / "lib" / "forge-std").symlink_to(FORGE_STD, target_is_directory=True)
-            (root / "foundry.toml").write_text(
-                '[profile.default]\n'
-                'src = "src"\n'
-                'test = "test"\n'
-                'out = "out"\n'
-                'libs = ["lib"]\n'
-                'solc_version = "0.8.20"\n'
-                'optimizer = true\n'
-                'optimizer_runs = 200\n',
-                encoding="utf-8",
-            )
-            (root / "src" / "ProxyTargets.sol").write_text(SOURCE, encoding="utf-8")
+    env.pop("LOWKEY_RPC_URL", None)
+    env.pop("FOUNDRY_ETH_RPC_URL", None)
+    with tempfile.TemporaryDirectory(prefix="lowkey-proxy-break-e2e-") as temp:
+        root = Path(temp).resolve()
+        (root / "src").mkdir()
+        (root / "lib").mkdir()
+        (root / "lib" / "forge-std").symlink_to(FORGE_STD, target_is_directory=True)
+        (root / "foundry.toml").write_text(
+            '[profile.default]\n'
+            'src = "src"\n'
+            'test = "test"\n'
+            'out = "out"\n'
+            'libs = ["lib"]\n'
+            'solc_version = "0.8.20"\n'
+            'optimizer = true\n'
+            'optimizer_runs = 200\n',
+            encoding="utf-8",
+        )
+        (root / "src" / "ProxyTargets.sol").write_text(SOURCE, encoding="utf-8")
+        with managed_test_lab(lk, cast, root, env, "proxy-break-acceptance") as lab:
+            RPC = lab.rpc_url
+            DEPLOYER_ADDRESS = lab.deployer
+            env = lab.env
+            evidence_root = Path.cwd() / ".audit" / "proxy-break-acceptance" / f"local-{lab.session_id}"
+            evidence_root.mkdir(parents=True, exist_ok=False)
             chain_id_raw = run([cast, "chain-id", "--rpc-url", RPC], root, env).stdout.strip()
             try:
                 chain_id = int(chain_id_raw, 0)
@@ -525,7 +518,7 @@ def main() -> int:
             secure_impl = deploy(forge, root, env, "SecureUUPSImplementation")
             secure_proxy = deploy(forge, root, env, "UUPSProxyFixture", secure_impl)
 
-            deployer = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+            deployer = DEPLOYER_ADDRESS
             vulnerable_admin = deploy(forge, root, env, "VulnerableProxyAdmin", deployer)
             vulnerable_transparent_proxy = deploy(
                 forge, root, env, "TransparentProxyFixture", vulnerable_impl, vulnerable_admin,
@@ -587,8 +580,6 @@ def main() -> int:
             )
             print(json.dumps(report, indent=2, sort_keys=True))
             print("PASS: vulnerable UUPS upgrade was reproduced and the authorized control rejected it.")
-    finally:
-        subprocess.run([lk, "target", "reset"], env=env, text=True, capture_output=True, check=False)
     return 0
 
 

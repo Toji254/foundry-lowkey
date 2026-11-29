@@ -323,6 +323,12 @@ class CommandHelpTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("LOWKEY HELP  •  lk walkthrough", output)
 
+    def test_global_help_exposes_trace_backed_break_workflow(self):
+        code, output = self.capture_dispatch("--h")
+        self.assertEqual(code, 0)
+        self.assertIn("lk break", output)
+        self.assertIn("controlled, trace-backed attack experiment", output)
+
     def test_misspelled_help_suggests_the_correct_command(self):
         code, output = self.capture_dispatch("walet", "-h")
         self.assertEqual(code, 2)

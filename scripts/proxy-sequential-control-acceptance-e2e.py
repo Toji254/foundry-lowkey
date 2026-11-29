@@ -8,14 +8,15 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from _managed_test_lab import managed_test_lab
 from typing import Any
 
-RPC = os.environ.get("LOWKEY_RPC_URL", "http://127.0.0.1:8545")
-ANVIL_KEY0 = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
-OWNER = "0xf39fd6e51aad88f6f4ce6aB8827279cffFb92266"
-ATTACKER = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+RPC = None
+DEPLOYER_ADDRESS = None
+OWNER = None
+ATTACKER = None
 IMPLEMENTATION_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
-FORGE_STD = Path("/tmp/lowkey-fixture/lib/forge-std")
+FORGE_STD = Path(os.environ.get("LOWKEY_FORGE_STD_PATH", "/tmp/lowkey-fixture/lib/forge-std"))
 
 
 def run(argv: list[str], cwd: Path, env: dict[str, str], timeout: int = 360) -> subprocess.CompletedProcess[str]:
@@ -30,7 +31,7 @@ def run(argv: list[str], cwd: Path, env: dict[str, str], timeout: int = 360) -> 
 
 def deploy(forge: str, root: Path, env: dict[str, str], contract: str, *args: str) -> str:
     command = [forge, "create", f"src/ProxySequentialFixtures.sol:{contract}",
-               "--rpc-url", RPC, "--private-key", ANVIL_KEY0, "--broadcast", "--json"]
+               "--rpc-url", RPC, "--unlocked", "--from", DEPLOYER_ADDRESS, "--broadcast", "--json"]
     if args:
         command.extend(["--constructor-args", *args])
     result = run(command, root, env)
@@ -1170,6 +1171,7 @@ def run_controlled_break(lk: str, root: Path, env: dict[str, str], contract: str
 
 
 def main() -> int:
+    global RPC, DEPLOYER_ADDRESS, OWNER, ATTACKER
     repo_root = Path(__file__).resolve().parents[1]
     forge = shutil.which("forge") or str(Path.home() / ".foundry" / "bin" / "forge")
     cast = shutil.which("cast") or str(Path.home() / ".foundry" / "bin" / "cast")
@@ -1187,8 +1189,8 @@ def main() -> int:
         raise AssertionError(f"Installed Lowkey SHA mismatch: {installed.get('git_sha')!r} != {expected_sha!r}")
 
     env = os.environ.copy()
-    env["LOWKEY_RPC_URL"] = RPC
-    env["FOUNDRY_ETH_RPC_URL"] = RPC
+    env.pop("LOWKEY_RPC_URL", None)
+    env.pop("FOUNDRY_ETH_RPC_URL", None)
     with tempfile.TemporaryDirectory(prefix="lowkey-proxy-sequential-") as temp:
         root = Path(temp).resolve()
         (root / "src").mkdir()
@@ -1206,306 +1208,310 @@ def main() -> int:
             'fs_permissions = [{ access = "read-write", path = "./.audit/godmode" }]\n',
             encoding="utf-8",
         )
+        with managed_test_lab(lk, cast, root, env, "proxy-sequential-acceptance") as lab:
+            RPC = lab.rpc_url
+            DEPLOYER_ADDRESS = lab.deployer
+            OWNER = lab.deployer
+            ATTACKER = lab.attacker
+            env = lab.env
+            evidence_root = repo_root / ".audit" / "proxy-sequential-acceptance" / f"local-{lab.session_id}"
+            evidence_root.mkdir(parents=True, exist_ok=False)
 
-        chain_id = int(run([cast, "chain-id", "--rpc-url", RPC], root, env).stdout.strip(), 0)
-        if chain_id != 31337:
-            raise AssertionError(f"Refusing to execute proxy campaign on chain ID {chain_id}; expected loopback Anvil 31337.")
-        run([forge, "build"], root, env, timeout=600)
-        secure_impl = deploy(forge, root, env, "SecureUUPSImplementation")
-        vulnerable_impl = deploy(forge, root, env, "VulnerableUUPSImplementation")
-        uups_proxy = deploy(forge, root, env, "LowkeyUUPSProxy", vulnerable_impl)
-        actor = deploy(forge, root, env, "ProxyUpgradeActor")
-        admin = deploy(forge, root, env, "PairedProxyAdmin", OWNER)
-        transparent_proxy = deploy(forge, root, env, "LowkeyTransparentProxy", secure_impl, admin, OWNER)
-        uuid_secure_impl = deploy(forge, root, env, "UUPSUUIDSecureImplementation")
-        uuid_vulnerable_impl = deploy(forge, root, env, "UUPSUUIDVulnerableImplementation")
-        uuid_actor = deploy(forge, root, env, "UUPSLockoutActor")
-        uuid_proxy = deploy(
-            forge, root, env, "LowkeyUUPSLockoutProxy", uuid_vulnerable_impl, uuid_actor,
-        )
-        implementation_initializer = deploy(forge, root, env, "UUPSImplementationInitializationFixture")
-        implementation_initializer_actor = deploy(forge, root, env, "ImplementationInitializationActor")
-        reinitializer_secure_impl = deploy(forge, root, env, "UUPSReinitializerSecureImplementation")
-        reinitializer_vulnerable_impl = deploy(forge, root, env, "UUPSReinitializerVulnerableImplementation")
-        reinitializer_proxy = deploy(forge, root, env, "LowkeyUUPSProxy", reinitializer_vulnerable_impl)
-        reinitializer_actor = deploy(forge, root, env, "ProxyUpgradeActor")
-        initialization_order_impl = deploy(forge, root, env, "UUPSInitializationOrderImplementation")
-        initialization_order_proxy = deploy(
-            forge, root, env, "LowkeyInitializationOrderProxy", initialization_order_impl,
-        )
-        initialization_order_actor = deploy(forge, root, env, "ImplementationInitializationActor")
-        fork_block = int(run([cast, "block-number", "--rpc-url", RPC], root, env).stdout.strip(), 0)
+            chain_id = int(run([cast, "chain-id", "--rpc-url", RPC], root, env).stdout.strip(), 0)
+            if chain_id != 31337:
+                raise AssertionError(f"Refusing to execute proxy campaign on chain ID {chain_id}; expected loopback Anvil 31337.")
+            run([forge, "build"], root, env, timeout=600)
+            secure_impl = deploy(forge, root, env, "SecureUUPSImplementation")
+            vulnerable_impl = deploy(forge, root, env, "VulnerableUUPSImplementation")
+            uups_proxy = deploy(forge, root, env, "LowkeyUUPSProxy", vulnerable_impl)
+            actor = deploy(forge, root, env, "ProxyUpgradeActor")
+            admin = deploy(forge, root, env, "PairedProxyAdmin", OWNER)
+            transparent_proxy = deploy(forge, root, env, "LowkeyTransparentProxy", secure_impl, admin, OWNER)
+            uuid_secure_impl = deploy(forge, root, env, "UUPSUUIDSecureImplementation")
+            uuid_vulnerable_impl = deploy(forge, root, env, "UUPSUUIDVulnerableImplementation")
+            uuid_actor = deploy(forge, root, env, "UUPSLockoutActor")
+            uuid_proxy = deploy(
+                forge, root, env, "LowkeyUUPSLockoutProxy", uuid_vulnerable_impl, uuid_actor,
+            )
+            implementation_initializer = deploy(forge, root, env, "UUPSImplementationInitializationFixture")
+            implementation_initializer_actor = deploy(forge, root, env, "ImplementationInitializationActor")
+            reinitializer_secure_impl = deploy(forge, root, env, "UUPSReinitializerSecureImplementation")
+            reinitializer_vulnerable_impl = deploy(forge, root, env, "UUPSReinitializerVulnerableImplementation")
+            reinitializer_proxy = deploy(forge, root, env, "LowkeyUUPSProxy", reinitializer_vulnerable_impl)
+            reinitializer_actor = deploy(forge, root, env, "ProxyUpgradeActor")
+            initialization_order_impl = deploy(forge, root, env, "UUPSInitializationOrderImplementation")
+            initialization_order_proxy = deploy(
+                forge, root, env, "LowkeyInitializationOrderProxy", initialization_order_impl,
+            )
+            initialization_order_actor = deploy(forge, root, env, "ImplementationInitializationActor")
+            fork_block = int(run([cast, "block-number", "--rpc-url", RPC], root, env).stdout.strip(), 0)
 
-        env.update({
-            "P0_OWNER": OWNER, "P0_UUPS_PROXY": uups_proxy,
-            "P0_SECURE_IMPLEMENTATION": secure_impl, "P0_VULNERABLE_IMPLEMENTATION": vulnerable_impl,
-            "P0_PROXY_ADMIN": admin, "P0_TRANSPARENT_PROXY": transparent_proxy, "P0_ACTOR": actor,
-            "P0_UUPS_UUID_PROXY": uuid_proxy,
-            "P0_UUPS_UUID_SECURE_IMPLEMENTATION": uuid_secure_impl,
-            "P0_UUPS_UUID_VULNERABLE_IMPLEMENTATION": uuid_vulnerable_impl,
-            "P0_UUPS_LOCKOUT_ACTOR": uuid_actor,
-            "P0_IMPLEMENTATION_INITIALIZER_TARGET": implementation_initializer,
-            "P0_IMPLEMENTATION_INITIALIZER_ACTOR": implementation_initializer_actor,
-            "P0_UUPS_REINITIALIZER_PROXY": reinitializer_proxy,
-            "P0_UUPS_REINITIALIZER_SECURE_IMPLEMENTATION": reinitializer_secure_impl,
-            "P0_UUPS_REINITIALIZER_VULNERABLE_IMPLEMENTATION": reinitializer_vulnerable_impl,
-            "P0_UUPS_REINITIALIZER_ACTOR": reinitializer_actor,
-            "P0_INITIALIZATION_ORDER_IMPLEMENTATION": initialization_order_impl,
-            "P0_INITIALIZATION_ORDER_PROXY": initialization_order_proxy,
-            "P0_INITIALIZATION_ORDER_ACTOR": initialization_order_actor,
-        })
-        evidence_root = repo_root / ".audit" / "proxy-sequential-acceptance"
-        if evidence_root.exists():
-            shutil.rmtree(evidence_root)
-        evidence_root.mkdir(parents=True, exist_ok=True)
+            env.update({
+                "P0_OWNER": OWNER, "P0_UUPS_PROXY": uups_proxy,
+                "P0_SECURE_IMPLEMENTATION": secure_impl, "P0_VULNERABLE_IMPLEMENTATION": vulnerable_impl,
+                "P0_PROXY_ADMIN": admin, "P0_TRANSPARENT_PROXY": transparent_proxy, "P0_ACTOR": actor,
+                "P0_UUPS_UUID_PROXY": uuid_proxy,
+                "P0_UUPS_UUID_SECURE_IMPLEMENTATION": uuid_secure_impl,
+                "P0_UUPS_UUID_VULNERABLE_IMPLEMENTATION": uuid_vulnerable_impl,
+                "P0_UUPS_LOCKOUT_ACTOR": uuid_actor,
+                "P0_IMPLEMENTATION_INITIALIZER_TARGET": implementation_initializer,
+                "P0_IMPLEMENTATION_INITIALIZER_ACTOR": implementation_initializer_actor,
+                "P0_UUPS_REINITIALIZER_PROXY": reinitializer_proxy,
+                "P0_UUPS_REINITIALIZER_SECURE_IMPLEMENTATION": reinitializer_secure_impl,
+                "P0_UUPS_REINITIALIZER_VULNERABLE_IMPLEMENTATION": reinitializer_vulnerable_impl,
+                "P0_UUPS_REINITIALIZER_ACTOR": reinitializer_actor,
+                "P0_INITIALIZATION_ORDER_IMPLEMENTATION": initialization_order_impl,
+                "P0_INITIALIZATION_ORDER_PROXY": initialization_order_proxy,
+                "P0_INITIALIZATION_ORDER_ACTOR": initialization_order_actor,
+            })
 
-        uups_manifest = make_manifest(
-            target=uups_proxy, function_signature="upgradeTo(address)", actor=actor,
-            proxy=uups_proxy, scenario_address=uups_proxy,
-            scenario_slot=IMPLEMENTATION_SLOT, control_value=address_word(secure_impl),
-            attack_value=address_word(vulnerable_impl), prefix="uups",
-            test_name="test_paired_uups_upgrade", fork_block=fork_block, forge=forge,
-        )
-        (root / "uups-control.json").write_text(json.dumps(uups_manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        initial_uups_slot = rpc_storage(cast, root, env, uups_proxy, IMPLEMENTATION_SLOT)
-        if initial_uups_slot != address_word(vulnerable_impl):
-            raise AssertionError("UUPS proxy did not begin with vulnerable implementation.")
-        uups_case = run_controlled_break(
-            lk, root, env, "SecureUUPSImplementation", uups_proxy, "upgradeTo", "uups-control.json",
-            uups_proxy, cast, initial_uups_slot, evidence_root,
-        )
-
-        admin_manifest = make_manifest(
-            target=admin, function_signature="upgradeAndCall(address,address,bytes)", actor=actor,
-            proxy=transparent_proxy, scenario_address=admin,
-            scenario_slot="0x0", control_value="0x" + ("0" * 63) + "1",
-            attack_value="0x" + ("0" * 64), prefix="proxy-admin",
-            test_name="test_paired_proxy_admin_upgrade", fork_block=fork_block, forge=forge,
-        )
-        (root / "proxy-admin-control.json").write_text(json.dumps(admin_manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        initial_proxy_slot = rpc_storage(cast, root, env, transparent_proxy, IMPLEMENTATION_SLOT)
-        initial_mode = rpc_storage(cast, root, env, admin, "0x0")
-        if initial_proxy_slot != address_word(secure_impl) or initial_mode != "0x" + ("0" * 64):
-            raise AssertionError("ProxyAdmin fixture did not start in the declared vulnerable baseline.")
-        admin_case = run_controlled_break(
-            lk, root, env, "PairedProxyAdmin", admin, "upgradeAndCall", "proxy-admin-control.json",
-            transparent_proxy, cast, initial_proxy_slot, evidence_root,
-        )
-
-        # Independently exercise the Transparent selector split:
-        # the immutable ProxyAdmin cannot call implementation getters or the
-        # implementation's UUPS selector, while an ordinary caller is delegated.
-        dispatch_dir = evidence_root / "transparent-dispatch"
-        dispatch_dir.mkdir(parents=True, exist_ok=True)
-        dispatch_result = subprocess.run(
-            [
-                forge, "test", "--match-path", "test/ProxySequentialControls.t.sol",
-                "--match-test", "test_transparent_admin_non_admin_selector_routing",
-                "--fork-url", RPC, "--fork-block-number", str(fork_block), "-vv",
-            ],
-            cwd=root, env=env, text=True, capture_output=True,
-            timeout=600, check=False,
-        )
-        (dispatch_dir / "forge-stdout.txt").write_text(dispatch_result.stdout or "", encoding="utf-8")
-        (dispatch_dir / "forge-stderr.txt").write_text(dispatch_result.stderr or "", encoding="utf-8")
-        if dispatch_result.returncode != 0 or "[PASS] test_transparent_admin_non_admin_selector_routing()" not in (dispatch_result.stdout or ""):
-            raise AssertionError(
-                "Transparent admin/non-admin selector routing test did not execute and pass: "
-                + (dispatch_result.stdout or "")[-12000:]
-                + "\\n" + (dispatch_result.stderr or "")[-12000:]
+            uups_manifest = make_manifest(
+                target=uups_proxy, function_signature="upgradeTo(address)", actor=actor,
+                proxy=uups_proxy, scenario_address=uups_proxy,
+                scenario_slot=IMPLEMENTATION_SLOT, control_value=address_word(secure_impl),
+                attack_value=address_word(vulnerable_impl), prefix="uups",
+                test_name="test_paired_uups_upgrade", fork_block=fork_block, forge=forge,
+            )
+            (root / "uups-control.json").write_text(json.dumps(uups_manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            initial_uups_slot = rpc_storage(cast, root, env, uups_proxy, IMPLEMENTATION_SLOT)
+            if initial_uups_slot != address_word(vulnerable_impl):
+                raise AssertionError("UUPS proxy did not begin with vulnerable implementation.")
+            uups_case = run_controlled_break(
+                lk, root, env, "SecureUUPSImplementation", uups_proxy, "upgradeTo", "uups-control.json",
+                uups_proxy, cast, initial_uups_slot, evidence_root,
             )
 
-        hybrid_manifest = make_transparent_hybrid_manifest(
-            forge=forge,
-            fork_block=fork_block,
-            proxy=transparent_proxy,
-            actor=actor,
-            secure_implementation=secure_impl,
-            vulnerable_implementation=vulnerable_impl,
-        )
-        hybrid_manifest_name = "transparent-hybrid-control.json"
-        (root / hybrid_manifest_name).write_text(
-            json.dumps(hybrid_manifest, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        hybrid_initial_slot = rpc_storage(cast, root, env, transparent_proxy, IMPLEMENTATION_SLOT)
-        if hybrid_initial_slot != address_word(secure_impl):
-            raise AssertionError("Transparent proxy did not begin with the secure UUPS-compatible implementation.")
-        hybrid_case = run_transparent_hybrid_campaign(
-            lk, root, env, hybrid_manifest_name, evidence_root,
-        )
-        # Forge campaigns execute on a pinned fork; the source Anvil must retain
-        # its original secure implementation after both paired scenarios.
-        if rpc_storage(cast, root, env, transparent_proxy, IMPLEMENTATION_SLOT) != address_word(secure_impl):
-            raise AssertionError("Transparent hybrid campaign mutated the source Anvil implementation slot.")
-
-        uuid_manifest = make_uups_uuid_lockout_manifest(
-            forge=forge,
-            fork_block=fork_block,
-            proxy=uuid_proxy,
-            actor=uuid_actor,
-            secure_implementation=uuid_secure_impl,
-            vulnerable_implementation=uuid_vulnerable_impl,
-        )
-        uuid_manifest_name = "uups-uuid-lockout-control.json"
-        (root / uuid_manifest_name).write_text(
-            json.dumps(uuid_manifest, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        uuid_initial_slot = rpc_storage(cast, root, env, uuid_proxy, IMPLEMENTATION_SLOT)
-        if uuid_initial_slot != address_word(uuid_vulnerable_impl):
-            raise AssertionError("UUPS UUID lockout proxy did not begin with the declared vulnerable implementation.")
-        uuid_case = run_uups_uuid_lockout_campaign(
-            lk, root, env, uuid_manifest_name, evidence_root,
-        )
-        if rpc_storage(cast, root, env, uuid_proxy, IMPLEMENTATION_SLOT) != address_word(uuid_vulnerable_impl):
-            raise AssertionError("UUPS UUID campaign mutated the source Anvil implementation slot.")
-
-        initializer_manifest = make_implementation_initializer_manifest(
-            forge=forge,
-            fork_block=fork_block,
-            implementation=implementation_initializer,
-            actor=implementation_initializer_actor,
-        )
-        initializer_manifest_name = "implementation-initializer-control.json"
-        (root / initializer_manifest_name).write_text(
-            json.dumps(initializer_manifest, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        locked_initializer_slot = "0x" + ("0" * 62) + "ff"
-        if rpc_storage(cast, root, env, implementation_initializer, "0x0") != locked_initializer_slot:
-            raise AssertionError("Implementation initializer fixture constructor did not lock initialization.")
-        initializer_case = run_proxy_paired_campaign(
-            lk, root, env, initializer_manifest_name, evidence_root,
-            campaign_name="implementation-initializer",
-            campaign_title="Implementation initializer",
-        )
-        if rpc_storage(cast, root, env, implementation_initializer, "0x0") != locked_initializer_slot:
-            raise AssertionError("Implementation initializer fork campaign mutated source Anvil lock state.")
-
-        reinitializer_manifest = make_uups_reinitializer_replay_manifest(
-            forge=forge,
-            cast=cast,
-            root=root,
-            env=env,
-            fork_block=fork_block,
-            proxy=reinitializer_proxy,
-            actor=reinitializer_actor,
-            secure_implementation=reinitializer_secure_impl,
-            vulnerable_implementation=reinitializer_vulnerable_impl,
-        )
-        reinitializer_manifest_name = "uups-reinitializer-replay-control.json"
-        (root / reinitializer_manifest_name).write_text(
-            json.dumps(reinitializer_manifest, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        if rpc_storage(cast, root, env, reinitializer_proxy, IMPLEMENTATION_SLOT) != address_word(reinitializer_vulnerable_impl):
-            raise AssertionError("UUPS reinitializer proxy did not start with the vulnerable implementation.")
-        reinitializer_case = run_proxy_paired_campaign(
-            lk, root, env, reinitializer_manifest_name, evidence_root,
-            campaign_name="uups-reinitializer-replay",
-            campaign_title="UUPS reinitializer replay",
-        )
-        if rpc_storage(cast, root, env, reinitializer_proxy, IMPLEMENTATION_SLOT) != address_word(reinitializer_vulnerable_impl):
-            raise AssertionError("UUPS reinitializer fork campaign mutated source Anvil implementation slot.")
-
-        initialization_order_manifest = make_proxy_initialization_order_manifest(
-            forge=forge,
-            cast=cast,
-            root=root,
-            env=env,
-            fork_block=fork_block,
-            proxy=initialization_order_proxy,
-            implementation=initialization_order_impl,
-            actor=initialization_order_actor,
-            intended_owner=OWNER,
-        )
-        initialization_order_manifest_name = "proxy-initialization-order-control.json"
-        (root / initialization_order_manifest_name).write_text(
-            json.dumps(initialization_order_manifest, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        if rpc_storage(cast, root, env, initialization_order_impl, "0x0") != (
-            "0x" + ("00" * 11) + "ff" + ("00" * 20)
-        ):
-            raise AssertionError("Proxy initialization-order implementation is not constructor-locked.")
-        initialization_order_case = run_proxy_paired_campaign(
-            lk,
-            root,
-            env,
-            initialization_order_manifest_name,
-            evidence_root,
-            campaign_name="proxy-initialization-order",
-            campaign_title="Proxy initialization ordering",
-        )
-        if rpc_storage(cast, root, env, initialization_order_impl, "0x0") != (
-            "0x" + ("00" * 11) + "ff" + ("00" * 20)
-        ):
-            raise AssertionError("Proxy initialization-order campaign mutated implementation lock state.")
-
-        atomic_dir = evidence_root / "proxy-initialization-atomic"
-        atomic_dir.mkdir(parents=True, exist_ok=True)
-        atomic_result = subprocess.run(
-            [
-                forge, "test", "--match-path", "test/ProxySequentialControls.t.sol",
-                "--match-test", "test_proxy_constructor_initialization_is_atomic_and_implementation_stays_locked",
-                "--fork-url", RPC, "--fork-block-number", str(fork_block), "-vv",
-            ],
-            cwd=root, env=env, text=True, capture_output=True,
-            timeout=600, check=False,
-        )
-        (atomic_dir / "forge-stdout.txt").write_text(atomic_result.stdout or "", encoding="utf-8")
-        (atomic_dir / "forge-stderr.txt").write_text(atomic_result.stderr or "", encoding="utf-8")
-        atomic_test_name = "test_proxy_constructor_initialization_is_atomic_and_implementation_stays_locked"
-        if atomic_result.returncode != 0 or f"[PASS] {atomic_test_name}()" not in (atomic_result.stdout or ""):
-            raise AssertionError(
-                "Atomic proxy-constructor initialization test did not execute and pass: "
-                + (atomic_result.stdout or "")[-12000:]
-                + "\n" + (atomic_result.stderr or "")[-12000:]
+            admin_manifest = make_manifest(
+                target=admin, function_signature="upgradeAndCall(address,address,bytes)", actor=actor,
+                proxy=transparent_proxy, scenario_address=admin,
+                scenario_slot="0x0", control_value="0x" + ("0" * 63) + "1",
+                attack_value="0x" + ("0" * 64), prefix="proxy-admin",
+                test_name="test_paired_proxy_admin_upgrade", fork_block=fork_block, forge=forge,
             )
-        atomic_initialization_case = {
-            "status": "PASS",
-            "test": atomic_test_name,
-            "evidence_path": str(atomic_dir),
-            "meaning": "Constructor-supplied initialization calldata executes through delegatecall in the proxy's deployment transaction; proxy storage is initialized while implementation storage remains locked.",
-        }
+            (root / "proxy-admin-control.json").write_text(json.dumps(admin_manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            initial_proxy_slot = rpc_storage(cast, root, env, transparent_proxy, IMPLEMENTATION_SLOT)
+            initial_mode = rpc_storage(cast, root, env, admin, "0x0")
+            if initial_proxy_slot != address_word(secure_impl) or initial_mode != "0x" + ("0" * 64):
+                raise AssertionError("ProxyAdmin fixture did not start in the declared vulnerable baseline.")
+            admin_case = run_controlled_break(
+                lk, root, env, "PairedProxyAdmin", admin, "upgradeAndCall", "proxy-admin-control.json",
+                transparent_proxy, cast, initial_proxy_slot, evidence_root,
+            )
 
-        report = {
-            "gate": "Lowkey independent P0 UUPS authorization, initialization ordering, implementation/proxy separation, reinitializer replay, ProxyAdmin and Transparent hybrid acceptance",
-            "status": "PASS",
-            "source_sha": expected_sha,
-            "installed_git_sha": installed.get("git_sha"),
-            "chain_id": chain_id,
-            "fork_block": fork_block,
-            "cases": [uups_case, admin_case],
-            "transparent_dispatch": {
+            # Independently exercise the Transparent selector split:
+            # the immutable ProxyAdmin cannot call implementation getters or the
+            # implementation's UUPS selector, while an ordinary caller is delegated.
+            dispatch_dir = evidence_root / "transparent-dispatch"
+            dispatch_dir.mkdir(parents=True, exist_ok=True)
+            dispatch_result = subprocess.run(
+                [
+                    forge, "test", "--match-path", "test/ProxySequentialControls.t.sol",
+                    "--match-test", "test_transparent_admin_non_admin_selector_routing",
+                    "--fork-url", RPC, "--fork-block-number", str(fork_block), "-vv",
+                ],
+                cwd=root, env=env, text=True, capture_output=True,
+                timeout=600, check=False,
+            )
+            (dispatch_dir / "forge-stdout.txt").write_text(dispatch_result.stdout or "", encoding="utf-8")
+            (dispatch_dir / "forge-stderr.txt").write_text(dispatch_result.stderr or "", encoding="utf-8")
+            if dispatch_result.returncode != 0 or "[PASS] test_transparent_admin_non_admin_selector_routing()" not in (dispatch_result.stdout or ""):
+                raise AssertionError(
+                    "Transparent admin/non-admin selector routing test did not execute and pass: "
+                    + (dispatch_result.stdout or "")[-12000:]
+                    + "\\n" + (dispatch_result.stderr or "")[-12000:]
+                )
+
+            hybrid_manifest = make_transparent_hybrid_manifest(
+                forge=forge,
+                fork_block=fork_block,
+                proxy=transparent_proxy,
+                actor=actor,
+                secure_implementation=secure_impl,
+                vulnerable_implementation=vulnerable_impl,
+            )
+            hybrid_manifest_name = "transparent-hybrid-control.json"
+            (root / hybrid_manifest_name).write_text(
+                json.dumps(hybrid_manifest, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            hybrid_initial_slot = rpc_storage(cast, root, env, transparent_proxy, IMPLEMENTATION_SLOT)
+            if hybrid_initial_slot != address_word(secure_impl):
+                raise AssertionError("Transparent proxy did not begin with the secure UUPS-compatible implementation.")
+            hybrid_case = run_transparent_hybrid_campaign(
+                lk, root, env, hybrid_manifest_name, evidence_root,
+            )
+            # Forge campaigns execute on a pinned fork; the source Anvil must retain
+            # its original secure implementation after both paired scenarios.
+            if rpc_storage(cast, root, env, transparent_proxy, IMPLEMENTATION_SLOT) != address_word(secure_impl):
+                raise AssertionError("Transparent hybrid campaign mutated the source Anvil implementation slot.")
+
+            uuid_manifest = make_uups_uuid_lockout_manifest(
+                forge=forge,
+                fork_block=fork_block,
+                proxy=uuid_proxy,
+                actor=uuid_actor,
+                secure_implementation=uuid_secure_impl,
+                vulnerable_implementation=uuid_vulnerable_impl,
+            )
+            uuid_manifest_name = "uups-uuid-lockout-control.json"
+            (root / uuid_manifest_name).write_text(
+                json.dumps(uuid_manifest, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            uuid_initial_slot = rpc_storage(cast, root, env, uuid_proxy, IMPLEMENTATION_SLOT)
+            if uuid_initial_slot != address_word(uuid_vulnerable_impl):
+                raise AssertionError("UUPS UUID lockout proxy did not begin with the declared vulnerable implementation.")
+            uuid_case = run_uups_uuid_lockout_campaign(
+                lk, root, env, uuid_manifest_name, evidence_root,
+            )
+            if rpc_storage(cast, root, env, uuid_proxy, IMPLEMENTATION_SLOT) != address_word(uuid_vulnerable_impl):
+                raise AssertionError("UUPS UUID campaign mutated the source Anvil implementation slot.")
+
+            initializer_manifest = make_implementation_initializer_manifest(
+                forge=forge,
+                fork_block=fork_block,
+                implementation=implementation_initializer,
+                actor=implementation_initializer_actor,
+            )
+            initializer_manifest_name = "implementation-initializer-control.json"
+            (root / initializer_manifest_name).write_text(
+                json.dumps(initializer_manifest, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            locked_initializer_slot = "0x" + ("0" * 62) + "ff"
+            if rpc_storage(cast, root, env, implementation_initializer, "0x0") != locked_initializer_slot:
+                raise AssertionError("Implementation initializer fixture constructor did not lock initialization.")
+            initializer_case = run_proxy_paired_campaign(
+                lk, root, env, initializer_manifest_name, evidence_root,
+                campaign_name="implementation-initializer",
+                campaign_title="Implementation initializer",
+            )
+            if rpc_storage(cast, root, env, implementation_initializer, "0x0") != locked_initializer_slot:
+                raise AssertionError("Implementation initializer fork campaign mutated source Anvil lock state.")
+
+            reinitializer_manifest = make_uups_reinitializer_replay_manifest(
+                forge=forge,
+                cast=cast,
+                root=root,
+                env=env,
+                fork_block=fork_block,
+                proxy=reinitializer_proxy,
+                actor=reinitializer_actor,
+                secure_implementation=reinitializer_secure_impl,
+                vulnerable_implementation=reinitializer_vulnerable_impl,
+            )
+            reinitializer_manifest_name = "uups-reinitializer-replay-control.json"
+            (root / reinitializer_manifest_name).write_text(
+                json.dumps(reinitializer_manifest, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            if rpc_storage(cast, root, env, reinitializer_proxy, IMPLEMENTATION_SLOT) != address_word(reinitializer_vulnerable_impl):
+                raise AssertionError("UUPS reinitializer proxy did not start with the vulnerable implementation.")
+            reinitializer_case = run_proxy_paired_campaign(
+                lk, root, env, reinitializer_manifest_name, evidence_root,
+                campaign_name="uups-reinitializer-replay",
+                campaign_title="UUPS reinitializer replay",
+            )
+            if rpc_storage(cast, root, env, reinitializer_proxy, IMPLEMENTATION_SLOT) != address_word(reinitializer_vulnerable_impl):
+                raise AssertionError("UUPS reinitializer fork campaign mutated source Anvil implementation slot.")
+
+            initialization_order_manifest = make_proxy_initialization_order_manifest(
+                forge=forge,
+                cast=cast,
+                root=root,
+                env=env,
+                fork_block=fork_block,
+                proxy=initialization_order_proxy,
+                implementation=initialization_order_impl,
+                actor=initialization_order_actor,
+                intended_owner=OWNER,
+            )
+            initialization_order_manifest_name = "proxy-initialization-order-control.json"
+            (root / initialization_order_manifest_name).write_text(
+                json.dumps(initialization_order_manifest, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            if rpc_storage(cast, root, env, initialization_order_impl, "0x0") != (
+                "0x" + ("00" * 11) + "ff" + ("00" * 20)
+            ):
+                raise AssertionError("Proxy initialization-order implementation is not constructor-locked.")
+            initialization_order_case = run_proxy_paired_campaign(
+                lk,
+                root,
+                env,
+                initialization_order_manifest_name,
+                evidence_root,
+                campaign_name="proxy-initialization-order",
+                campaign_title="Proxy initialization ordering",
+            )
+            if rpc_storage(cast, root, env, initialization_order_impl, "0x0") != (
+                "0x" + ("00" * 11) + "ff" + ("00" * 20)
+            ):
+                raise AssertionError("Proxy initialization-order campaign mutated implementation lock state.")
+
+            atomic_dir = evidence_root / "proxy-initialization-atomic"
+            atomic_dir.mkdir(parents=True, exist_ok=True)
+            atomic_result = subprocess.run(
+                [
+                    forge, "test", "--match-path", "test/ProxySequentialControls.t.sol",
+                    "--match-test", "test_proxy_constructor_initialization_is_atomic_and_implementation_stays_locked",
+                    "--fork-url", RPC, "--fork-block-number", str(fork_block), "-vv",
+                ],
+                cwd=root, env=env, text=True, capture_output=True,
+                timeout=600, check=False,
+            )
+            (atomic_dir / "forge-stdout.txt").write_text(atomic_result.stdout or "", encoding="utf-8")
+            (atomic_dir / "forge-stderr.txt").write_text(atomic_result.stderr or "", encoding="utf-8")
+            atomic_test_name = "test_proxy_constructor_initialization_is_atomic_and_implementation_stays_locked"
+            if atomic_result.returncode != 0 or f"[PASS] {atomic_test_name}()" not in (atomic_result.stdout or ""):
+                raise AssertionError(
+                    "Atomic proxy-constructor initialization test did not execute and pass: "
+                    + (atomic_result.stdout or "")[-12000:]
+                    + "\n" + (atomic_result.stderr or "")[-12000:]
+                )
+            atomic_initialization_case = {
                 "status": "PASS",
-                "test": "test_transparent_admin_non_admin_selector_routing",
-                "evidence": (
-                    "The immutable ProxyAdmin caller is rejected for owner() and upgradeTo(address), "
-                    "while an ordinary caller reaches the delegated owner() getter."
+                "test": atomic_test_name,
+                "evidence_path": str(atomic_dir),
+                "meaning": "Constructor-supplied initialization calldata executes through delegatecall in the proxy's deployment transaction; proxy storage is initialized while implementation storage remains locked.",
+            }
+
+            report = {
+                "gate": "Lowkey independent P0 UUPS authorization, initialization ordering, implementation/proxy separation, reinitializer replay, ProxyAdmin and Transparent hybrid acceptance",
+                "status": "PASS",
+                "source_sha": expected_sha,
+                "installed_git_sha": installed.get("git_sha"),
+                "chain_id": chain_id,
+                "fork_block": fork_block,
+                "cases": [uups_case, admin_case],
+                "transparent_dispatch": {
+                    "status": "PASS",
+                    "test": "test_transparent_admin_non_admin_selector_routing",
+                    "evidence": (
+                        "The immutable ProxyAdmin caller is rejected for owner() and upgradeTo(address), "
+                        "while an ordinary caller reaches the delegated owner() getter."
+                    ),
+                    "evidence_path": str(dispatch_dir),
+                },
+                "transparent_uups_second_surface": hybrid_case,
+                "uups_uuid_lockout": uuid_case,
+                "implementation_initialization": initializer_case,
+                "uups_reinitializer_replay": reinitializer_case,
+                "proxy_initialization_order": initialization_order_case,
+                "atomic_proxy_initialization": atomic_initialization_case,
+                "classification_policy": (
+                    "UUPS authorization, UUID/lockout, direct implementation initialization, proxy initialization ordering, atomic proxy initialization and UUPS reinitializer replay are fixture-only paired experiments; ProxyAdmin and Transparent hybrid results are also fixture-only. "
+                    "The secure and vulnerable paths use equivalent fork snapshots, the same proxy, actor and "
+                    "encoded upgrade calldata where paired. Transparent routing and a non-admin UUPS second "
+                    "upgrade surface are demonstrated only for this fixture. Results remain SIMULATED_BREAK "
+                    "with confirmation_eligible=false; this is not production exploit confirmation."
                 ),
-                "evidence_path": str(dispatch_dir),
-            },
-            "transparent_uups_second_surface": hybrid_case,
-            "uups_uuid_lockout": uuid_case,
-            "implementation_initialization": initializer_case,
-            "uups_reinitializer_replay": reinitializer_case,
-            "proxy_initialization_order": initialization_order_case,
-            "atomic_proxy_initialization": atomic_initialization_case,
-            "classification_policy": (
-                "UUPS authorization, UUID/lockout, direct implementation initialization, proxy initialization ordering, atomic proxy initialization and UUPS reinitializer replay are fixture-only paired experiments; ProxyAdmin and Transparent hybrid results are also fixture-only. "
-                "The secure and vulnerable paths use equivalent fork snapshots, the same proxy, actor and "
-                "encoded upgrade calldata where paired. Transparent routing and a non-admin UUPS second "
-                "upgrade surface are demonstrated only for this fixture. Results remain SIMULATED_BREAK "
-                "with confirmation_eligible=false; this is not production exploit confirmation."
-            ),
-        }
-        (evidence_root / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(json.dumps(report, indent=2, sort_keys=True))
-        print("PASS: UUPS authorization, initialization ordering, atomic proxy initialization, UUID/lockout, implementation-initializer locking, reinitializer replay, ProxyAdmin, Transparent routing and hybrid paired controls verified.")
-        run([lk, "target", "reset"], root, env)
-    return 0
+            }
+            (evidence_root / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            print(json.dumps(report, indent=2, sort_keys=True))
+            print("PASS: UUPS authorization, initialization ordering, atomic proxy initialization, UUID/lockout, implementation-initializer locking, reinitializer replay, ProxyAdmin, Transparent routing and hybrid paired controls verified.")
+            run([lk, "target", "reset"], root, env)
+        return 0
 
 
 if __name__ == "__main__":
