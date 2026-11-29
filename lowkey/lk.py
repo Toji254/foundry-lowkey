@@ -4998,7 +4998,28 @@ def run_functions(config, args=None):
     storage_labels = _function_storage_labels(target, config, artifact)
     state_variables = _function_state_variable_records(config, artifact, source_path, source_contract, getter_names)
     if not functions and not abi_entrypoints and not state_variables:
-        return fail("Error: No ABI functions, entrypoints, or compiler-backed state variables loaded for the current target.")
+        if isinstance(config, dict):
+            config["_function_inventory_empty"] = True
+        contract_label = str(source_contract or config.get("target_contract") or "the selected contract")
+        print("LOWKEY // FUNCTION INVENTORY")
+        print("=============================")
+        print(f"CONTRACT  {contract_label}")
+        print("STATUS    EMPTY ABI — no callable functions, receive/fallback handlers, or public getters.")
+        if source_path:
+            try:
+                display_source = Path(source_path).resolve().relative_to(source_root).as_posix()
+            except (OSError, ValueError):
+                display_source = Path(source_path).name
+            print(f"SOURCE    {display_source}")
+        print()
+        print("This is a valid contract shape, not a deployment failure.")
+        print("There are no ABI selectors for lk read/send to call on this target.")
+        print("ETH can still be force-sent to the address without calling a receive/fallback handler.")
+        print()
+        print("NEXT")
+        print("  lk link --format html     Open the source graph in your browser")
+        print("  lk status                 Confirm the selected deployment and live bytecode")
+        return 0
     method_ids = artifact.get("methodIdentifiers") or (
         artifact.get("evm", {}).get("methodIdentifiers") if isinstance(artifact.get("evm"), dict) else {}
     )
@@ -14234,18 +14255,199 @@ def _auto_target_records(config, root, records, requested=None):
     return ranked
 
 
+def _recover_managed_session_target(config, root, existing, requested=None):
+    """Recover a remembered target only from matching active-session deployment evidence.
+
+    Chain ID and a live address are not sufficient. The project-owned Anvil
+    session must contain the same deployment, with matching session/project/
+    genesis/RPC identity, a first-party artifact, and the same live runtime hash.
+    """
+    session_ref = config.get("_active_network_session") if isinstance(config, dict) else None
+    if not isinstance(session_ref, dict) or not session_ref.get("id"):
+        return None
+    if config.get("_network_selection_error") or config.get("_explicit_rpc_unscoped"):
+        return None
+
+    # activate_project_context intentionally passes a small identity snapshot
+    # to command handlers, not the entire deployment registry. Re-open the
+    # exact selected session by ID so recovery can inspect its deployment
+    # receipt without guessing which Anvil session is active.
+    try:
+        manager = _project_network_manager(root)
+        session = manager.get_by_id(str(session_ref["id"]))
+    except (NetworkError, OSError, ValueError, TypeError):
+        return None
+    if not isinstance(session, dict) or session.get("status") != "running" or session.get("process_owned") is not True:
+        return None
+
+    root_path = Path(root).expanduser().resolve()
+    address = str(existing.get("address") or "")
+    if not is_address(address):
+        return None
+
+    deployments = session.get("deployments")
+    if not isinstance(deployments, dict):
+        return None
+    expected_project = hashlib.sha256(str(root_path).encode("utf-8")).hexdigest()
+    session_id = str(session.get("id"))
+    session_chain = session.get("chain_id")
+    session_genesis = str(session.get("genesis_hash") or "").lower()
+    session_identity_block = str(session.get("identity_block_hash") or session_genesis).lower()
+    session_rpc = str(session.get("rpc") or "")
+    session_rpc_fingerprint = _rpc_identity_fingerprint(session_rpc).get("rpc_fingerprint")
+    if (
+        str(session.get("project_id") or "") != expected_project
+        or session_chain is None
+        or not session_genesis
+        or not session_rpc_fingerprint
+    ):
+        return None
+
+    def same_chain(left, right):
+        try:
+            left_text, right_text = str(left).strip(), str(right).strip()
+            left_number = int(left_text, 16) if left_text.lower().startswith("0x") else int(left_text)
+            right_number = int(right_text, 16) if right_text.lower().startswith("0x") else int(right_text)
+            return left_number == right_number
+        except (TypeError, ValueError):
+            return False
+
+    contract_hint = str(existing.get("contract") or "").strip()
+    if requested and contract_hint and str(requested).strip().casefold() != contract_hint.casefold():
+        return None
+
+    for deployment in deployments.values():
+        if not isinstance(deployment, dict):
+            continue
+        if str(deployment.get("address") or "").lower() != address.lower():
+            continue
+        if deployment.get("reuse_permitted") is not True:
+            continue
+        if str(deployment.get("runtime_verification") or "").upper() not in {"MATCHED", "PROXY/CLONE MATCHED"}:
+            continue
+        recorded_network = deployment.get("network")
+        if not isinstance(recorded_network, dict):
+            continue
+        if (
+            str(recorded_network.get("network_session_id") or "") != session_id
+            or str(recorded_network.get("project_id") or "") != expected_project
+            or not same_chain(recorded_network.get("chain_id"), session_chain)
+            or str(recorded_network.get("genesis_hash") or "").lower() != session_genesis
+            or str(recorded_network.get("identity_block_hash") or recorded_network.get("genesis_hash") or "").lower() != session_identity_block
+            or str(recorded_network.get("rpc_fingerprint") or "") != session_rpc_fingerprint
+        ):
+            continue
+        recorded_root = recorded_network.get("project_root")
+        if recorded_root:
+            try:
+                if Path(recorded_root).expanduser().resolve() != root_path:
+                    continue
+            except (OSError, RuntimeError, TypeError, ValueError):
+                continue
+
+        artifact_value = deployment.get("artifact") or existing.get("artifact")
+        if not artifact_value:
+            continue
+        try:
+            artifact_path = Path(os.path.expanduser(str(artifact_value)))
+            if not artifact_path.is_absolute():
+                artifact_path = root_path / artifact_path
+            artifact_path = artifact_path.resolve()
+            artifact_path.relative_to(root_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            continue
+        if not artifact_path.is_file():
+            continue
+        artifact_data = read_artifact(str(artifact_path))
+        if not artifact_data or not artifact_is_project_application(root_path, str(artifact_path), artifact_data):
+            continue
+
+        contract = artifact_contract_name(str(artifact_path), artifact_data)
+        if not contract:
+            continue
+        if requested and str(requested).strip().casefold() != contract.casefold():
+            continue
+        if contract_hint and contract_hint.casefold() != contract.casefold():
+            continue
+        qualified_identity = deployment.get("qualified_identity")
+        source_name = artifact_data.get("sourceName")
+        if qualified_identity and source_name and str(qualified_identity).casefold() != f"{source_name}:{contract}".casefold():
+            continue
+
+        runtime_state = _live_target_state(config, address, str(artifact_path))
+        if runtime_state.get("status") != "DEPLOYED":
+            continue
+        if runtime_state.get("verification") not in {"MATCHED", "PROXY/CLONE MATCHED"}:
+            continue
+        if not same_chain(runtime_state.get("chain_id"), session_chain):
+            continue
+        if str(runtime_state.get("rpc_fingerprint") or "") != session_rpc_fingerprint:
+            continue
+        expected_runtime_hash = str(deployment.get("runtime_code_hash") or "").lower()
+        actual_runtime_hash = str(runtime_state.get("runtime_code_hash") or "").lower()
+        if not expected_runtime_hash or actual_runtime_hash != expected_runtime_hash:
+            continue
+
+        return {
+            "address": address,
+            "contract": contract,
+            "artifact": str(artifact_path),
+            "runtime_state": runtime_state,
+        }
+    return None
+
+
 def run_auto_target(config,name=None):
     root=audit_context.foundry_project_root()
     records=discover_deployments(root)
     if not records:
-        existing=project_context_target(root)
+        existing = project_context_target(root)
         if existing:
+            recovered = _recover_managed_session_target(config, root, existing, requested=name)
+            if recovered:
+                address = recovered["address"]
+                contract = recovered["contract"]
+                artifact_path = recovered["artifact"]
+                runtime_state = recovered["runtime_state"]
+                alias = name or contract
+                config.setdefault("abi_paths", {})[address] = artifact_path
+                config["target"] = address
+                config["target_contract"] = contract
+                remember_project_target(config, root, alias, address, runtime_state=runtime_state)
+                save_config(config)
+                audit_context.set_target(
+                    root,
+                    address=address,
+                    contract=contract,
+                    artifact=artifact_path,
+                    source="auto",
+                )
+                print("TARGET RESTORED FROM ACTIVE LOWKEY SESSION")
+                print(f"Target          : {alias} -> {apply_labels(address, config)}")
+                print(f"Artifact        : {artifact_path}")
+                print(f"Runtime         : LIVE and artifact-matched ({runtime_state.get('code_size', 0)} bytes)")
+                print("Session identity: verified (session, project, genesis, RPC, and runtime hash)")
+                return 0
+
+            current_target = active_project_target(config, root)
+            if (
+                current_target
+                and str(current_target).lower() == str(existing.get("address") or "").lower()
+            ):
+                state = _live_target_state(config, existing.get("address"), existing.get("artifact"))
+                if state.get("status") == "DEPLOYED" and state.get("verification") != "CODE MISMATCH":
+                    print(f"Target already selected and LIVE: {existing.get('contract') or 'unknown'} -> {apply_labels(existing.get('address'), config)}")
+                    print(f"  Bytecode    : {state.get('code_size', 0)} bytes")
+                    print(f"  Chain       : {state.get('chain_id') or 'unknown'}")
+                    return 0
+
             state = _live_target_state(config, existing.get("address"), existing.get("artifact"))
             if state.get("status") == "DEPLOYED" and state.get("verification") != "CODE MISMATCH":
-                print(f"Target already remembered and LIVE: {existing.get('contract') or 'unknown'} -> {apply_labels(existing.get('address'), config)}")
-                print(f"  Bytecode    : {state.get('code_size', 0)} bytes")
-                print(f"  Chain       : {state.get('chain_id') or 'unknown'}")
-                return 0
+                return fail(
+                    "A remembered target is live, but Lowkey cannot prove it belongs to the active managed network session. "
+                    "No target was selected. Lowkey needs a matching session deployment record and runtime hash; it will not guess from chain ID alone. "
+                    "NEXT: inspect `lk lab network status`, or explicitly select the verified address with `lk target <name> <address>`."
+                )
             print(f"Remembered target is NOT LIVE on the current RPC: {existing.get('contract') or 'unknown'} -> {apply_labels(existing.get('address'), config)}")
             print("  Lowkey will not reuse this address as a live target.")
             print("  Fix: lk lab | lk target reset | lk recon")
@@ -35267,6 +35469,15 @@ def _print_recommended_next_commands(command, args=None, result=0, config=None):
     raw_args = [str(item).strip().lower() for item in (args or [])]
     machine_readable = any(item == "--json" or item == "json" for item in raw_args)
     if machine_readable or canonical in {"raw", "batch", "ai", "ask"}:
+        return
+
+    if (
+        canonical in {"fn", "functions"}
+        and isinstance(config, dict)
+        and config.get("_function_inventory_empty")
+    ):
+        # run_functions already printed contract-specific next actions. Do not
+        # append the generic ask/read/wizard suggestions when no ABI exists.
         return
 
     items = []

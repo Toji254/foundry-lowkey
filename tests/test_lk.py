@@ -588,6 +588,165 @@ class LowkeyCastTests(unittest.TestCase):
                     code = lk.run_auto_target(config)
         self.assertEqual(code, 2)
 
+    def test_auto_target_restores_project_lab_deployment_from_matching_active_session(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            (root / "foundry.toml").write_text("[profile.default]" + chr(10) + "src = 'src'" + chr(10), encoding="utf-8")
+            source = root / "src" / "Force.sol"
+            source.parent.mkdir(parents=True)
+            source.write_text("pragma solidity ^0.8.20; contract Force {}", encoding="utf-8")
+            artifact_path = root / "out" / "Force.sol" / "Force.json"
+            artifact_path.parent.mkdir(parents=True)
+            artifact_path.write_text(json.dumps({
+                "contractName": "Force",
+                "sourceName": "src/Force.sol",
+                "abi": [],
+                "bytecode": {"object": "0x6000"},
+                "deployedBytecode": {"object": "0x6000"},
+            }), encoding="utf-8")
+
+            address = "0x" + "a" * 40
+            session_id = "session-force-1"
+            rpc = "http://127.0.0.1:8545"
+            genesis = "0x" + "b" * 64
+            runtime_hash = "0x" + "c" * 64
+            project_id = hashlib.sha256(str(root).encode("utf-8")).hexdigest()
+            rpc_fingerprint = lk._rpc_identity_fingerprint(rpc)["rpc_fingerprint"]
+            network = {
+                "network_session_id": session_id,
+                "project_id": project_id,
+                "chain_id": 31337,
+                "genesis_hash": genesis,
+                "identity_block_hash": genesis,
+                "identity_block_number": 0,
+                "rpc_fingerprint": rpc_fingerprint,
+                "project_root": str(root),
+            }
+            deployment = {
+                "address": address,
+                "artifact": str(artifact_path),
+                "qualified_identity": "src/Force.sol:Force",
+                "reuse_permitted": True,
+                "runtime_verification": "MATCHED",
+                "runtime_code_hash": runtime_hash,
+                "network": network,
+            }
+            session = {
+                "id": session_id,
+                "project_id": project_id,
+                "chain_id": 31337,
+                "genesis_hash": genesis,
+                "identity_block_hash": genesis,
+                "rpc": rpc,
+                "status": "running",
+                "process_owned": True,
+                "deployments": {"operation:force": deployment},
+            }
+            existing = {
+                "address": address,
+                "contract": "Force",
+                "artifact": str(artifact_path),
+                "source": "project-lab",
+            }
+            runtime_state = {
+                "status": "DEPLOYED",
+                "verification": "MATCHED",
+                "chain_id": "31337",
+                "rpc_fingerprint": rpc_fingerprint,
+                "runtime_code_hash": runtime_hash,
+                "code_size": 62,
+            }
+            # Command hydration exposes an identity-only session snapshot;
+            # the deployment registry must be loaded by exact session ID.
+            config = {"_active_network_session": {
+                "id": session_id,
+                "name": "default",
+                "project_id": project_id,
+                "chain_id": 31337,
+                "genesis_hash": genesis,
+                "rpc": rpc,
+            }, "abi_paths": {}}
+
+            class Manager:
+                def get_by_id(self, requested_id):
+                    self.requested_id = requested_id
+                    return session
+
+            manager = Manager()
+            selected = []
+            old = os.getcwd()
+            os.chdir(root)
+            try:
+                with patch.object(lk.audit_context, "foundry_project_root", return_value=root), \
+                     patch.object(lk.audit_context, "set_target", side_effect=lambda *a, **kw: selected.append((a, kw))), \
+                     patch.object(lk, "discover_deployments", return_value=[]), \
+                     patch.object(lk, "_project_network_manager", return_value=manager), \
+                     patch.object(lk, "project_context_target", return_value=existing), \
+                     patch.object(lk, "artifact_is_project_application", return_value=True), \
+                     patch.object(lk, "_live_target_state", return_value=runtime_state), \
+                     patch.object(lk, "save_config"):
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        result = lk.run_auto_target(config)
+            finally:
+                os.chdir(old)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(manager.requested_id, session_id)
+        self.assertEqual(config["target"], address)
+        self.assertEqual(config["target_contract"], "Force")
+        self.assertEqual(config["abi_paths"][address], str(artifact_path))
+        self.assertEqual(config["project_target_registry"][str(root)]["Force"]["network"]["network_session_id"], session_id)
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0][1]["source"], "auto")
+        self.assertIn("TARGET RESTORED FROM ACTIVE LOWKEY SESSION", output.getvalue())
+        self.assertIn("runtime hash", output.getvalue())
+
+    def test_auto_target_does_not_rebind_from_a_different_managed_session(self):
+        address = "0x" + "d" * 40
+        config = {
+            "_active_network_session": {
+                "id": "current-session",
+                "project_id": "current-project",
+                "chain_id": 31337,
+                "genesis_hash": "0x" + "e" * 64,
+                "identity_block_hash": "0x" + "e" * 64,
+                "rpc": "http://127.0.0.1:8545",
+                "status": "running",
+                "process_owned": True,
+                "deployments": {
+                    "old-session-deployment": {
+                        "address": address,
+                        "reuse_permitted": True,
+                        "runtime_verification": "MATCHED",
+                        "runtime_code_hash": "0x" + "f" * 64,
+                        "network": {
+                            "network_session_id": "old-session",
+                            "project_id": "current-project",
+                            "chain_id": 31337,
+                            "genesis_hash": "0x" + "e" * 64,
+                            "identity_block_hash": "0x" + "e" * 64,
+                            "rpc_fingerprint": lk._rpc_identity_fingerprint("http://127.0.0.1:8545")["rpc_fingerprint"],
+                        },
+                    },
+                },
+            }
+        }
+        remembered = {"contract": "Force", "address": address, "artifact": "out/Force.sol/Force.json"}
+        with patch.object(lk, "discover_deployments", return_value=[]), \
+             patch.object(lk, "project_context_target", return_value=remembered), \
+             patch.object(lk, "_live_target_state", return_value={
+                 "status": "DEPLOYED", "verification": "MATCHED", "chain_id": "31337",
+                 "rpc_fingerprint": lk._rpc_identity_fingerprint("http://127.0.0.1:8545")["rpc_fingerprint"],
+             }), \
+             patch.object(lk, "save_config"):
+            with redirect_stderr(io.StringIO()):
+                result = lk.run_auto_target(config)
+        self.assertEqual(result, 2)
+        self.assertNotIn("target", config)
+
     def test_state_variable_records_resolve_struct_fields_nested_in_mapping_values(self):
         types = {
             "t_mapping": {

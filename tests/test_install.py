@@ -273,6 +273,8 @@ class InstallSmokeTests(unittest.TestCase):
             source_index = pathlib.Path(home) / ".lowkey" / "source_index.py"
             source_ast = pathlib.Path(home) / ".lowkey" / "source_ast.py"
             source_link = pathlib.Path(home) / ".lowkey" / "source_link.py"
+            source_graph = pathlib.Path(home) / ".lowkey" / "source_graph.py"
+            open_local = pathlib.Path(home) / ".lowkey" / "open_local.py"
             protocol_intelligence = pathlib.Path(home) / ".lowkey" / "protocol_intelligence.py"
             evm_reachability = pathlib.Path(home) / ".lowkey" / "evm_reachability.py"
             operation_safety = pathlib.Path(home) / ".lowkey" / "operation_safety.py"
@@ -280,6 +282,8 @@ class InstallSmokeTests(unittest.TestCase):
             self.assertTrue(source_index.is_file())
             self.assertTrue(source_ast.is_file())
             self.assertTrue(source_link.is_file())
+            self.assertTrue(source_graph.is_file())
+            self.assertTrue(open_local.is_file())
             self.assertTrue(protocol_intelligence.is_file())
             self.assertTrue(evm_reachability.is_file())
             self.assertTrue(operation_safety.is_file())
@@ -287,6 +291,8 @@ class InstallSmokeTests(unittest.TestCase):
             self.assertIn(str(source_index), install_manifest["files"])
             self.assertIn(str(source_ast), install_manifest["files"])
             self.assertIn(str(source_link), install_manifest["files"])
+            self.assertIn(str(source_graph), install_manifest["files"])
+            self.assertIn(str(open_local), install_manifest["files"])
             self.assertIn(str(protocol_intelligence), install_manifest["files"])
             self.assertIn(str(evm_reachability), install_manifest["files"])
             self.assertIn(str(operation_safety), install_manifest["files"])

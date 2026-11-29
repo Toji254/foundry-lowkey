@@ -139,6 +139,38 @@ class FunctionInventoryTests(unittest.TestCase):
         self.assertIn("ether      : SENDS", rendered)
         self.assertIn("ETH OUT 1: call{value} | to: msg.sender | amount: amount", rendered)
 
+    def test_empty_abi_is_reported_as_a_valid_contract_shape(self):
+        tmp, root, config = self._fixture()
+        old = os.getcwd()
+        try:
+            source = root / "src" / "Foo.sol"
+            source.write_text("pragma solidity ^0.8.20; contract Foo {}", encoding="utf-8")
+            artifact_path = pathlib.Path(config["abi_paths"][config["target"]])
+            artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+            artifact["abi"] = []
+            artifact["storageLayout"] = {"storage": []}
+            artifact_path.write_text(json.dumps(artifact), encoding="utf-8")
+            os.chdir(root)
+            output = io.StringIO()
+            with patch.object(lk, "cast_output", return_value=(1, "", "")), contextlib.redirect_stdout(output):
+                code = lk.run_functions(config, [])
+        finally:
+            os.chdir(old)
+            tmp.cleanup()
+
+        rendered = output.getvalue()
+        self.assertEqual(code, 0)
+        self.assertTrue(config.get("_function_inventory_empty"))
+        self.assertIn("STATUS    EMPTY ABI", rendered)
+        self.assertIn("valid contract shape", rendered)
+        self.assertIn("force-sent", rendered)
+        self.assertIn("lk link --format html", rendered)
+        self.assertNotIn("couldn't complete", rendered.lower())
+        recommendation_output = io.StringIO()
+        with contextlib.redirect_stdout(recommendation_output):
+            lk._print_recommended_next_commands("fn", [], 0, config)
+        self.assertEqual(recommendation_output.getvalue(), "")
+
     def test_verbose_inventory_shows_audit_metadata(self):
         code, output = self._run(["-v"])
         self.assertEqual(code, 0)

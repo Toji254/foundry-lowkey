@@ -19,6 +19,7 @@ try:
         clone_github_repository, extract_source_archive,
         render_explorer_html, serve_explorer,
     )
+    from open_local import html_open_command, open_html_file
 except ImportError:  # pragma: no cover - package-style import
     from lowkey.source_index import SourceIndexError, build_source_index, find_symbols
     from lowkey.source_graph import render_project_graph
@@ -26,6 +27,7 @@ except ImportError:  # pragma: no cover - package-style import
         clone_github_repository, extract_source_archive,
         render_explorer_html, serve_explorer,
     )
+    from lowkey.open_local import html_open_command, open_html_file
 
 
 ONLY_KINDS = {
@@ -2141,7 +2143,10 @@ def run_link(argv: list[str], *, help_command: str = "lk link") -> int:
                 return 2
             print("LOWKEY // PROTOCOL GRAPH")
             print(f"GRAPH SAVED  {saved}")
-            print("OPEN         xdg-open " + str(saved))
+            if open_html_file(saved):
+                print("OPENED       in your browser")
+            else:
+                print("OPEN         " + html_open_command(saved))
             print("EVIDENCE     Static source relationships; not runtime execution.")
             return 0
 

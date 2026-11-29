@@ -13,6 +13,11 @@ from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Any
 
+try:
+    from open_local import html_open_command, open_html_file
+except ImportError:  # pragma: no cover - package-style import
+    from lowkey.open_local import html_open_command, open_html_file
+
 
 EDGE_FILTERS: dict[str, set[str]] = {
     "calls": {"CALLS", "LIBRARY_CALL", "EXTERNAL_CALL", "APPLIES_MODIFIER", "OVERRIDES"},
@@ -990,7 +995,10 @@ def render_project_graph(
             print(f"GRAPH SAVED  {saved}")
             print(f"NODES        {len(graph['nodes'])}")
             print(f"CONNECTIONS  {len(graph['edges'])}")
-            print("OPEN         xdg-open " + str(saved))
+            if open_html_file(saved):
+                print("OPENED       in your browser")
+            else:
+                print("OPEN         " + html_open_command(saved))
             print("EVIDENCE     Static source relationships; not runtime execution.")
             return 0
         return render_protocol_graph_terminal(graph, limit=limit)

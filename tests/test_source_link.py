@@ -3,9 +3,11 @@ import importlib.util
 import io
 import json
 import pathlib
+import shlex
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -14,6 +16,7 @@ if str(LOWKEY) not in sys.path:
     sys.path.insert(0, str(LOWKEY))
 
 from source_index import build_source_index
+import source_link as source_link_module
 from source_link import _link_parser, _render_asset_flows, main, render_link, run_flow
 from source_graph import build_protocol_graph
 
@@ -267,8 +270,9 @@ class SourceLinkTests(unittest.TestCase):
         temporary, root = self.fixture()
         try:
             output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                status = main(["link", "--root", str(root), "--format", "html"])
+            with patch.object(source_link_module, "open_html_file", return_value=True):
+                with contextlib.redirect_stdout(output):
+                    status = main(["link", "--root", str(root), "--format", "html"])
             html_path = root / ".lowkey" / "link-graph.html"
             self.assertTrue(html_path.is_file())
             document = html_path.read_text(encoding="utf-8")
@@ -277,6 +281,7 @@ class SourceLinkTests(unittest.TestCase):
 
         self.assertEqual(status, 0)
         self.assertIn("GRAPH SAVED", output.getvalue())
+        self.assertIn("OPENED       in your browser", output.getvalue())
         self.assertIn("PROTOCOL GRAPH", document)
         self.assertIn('id="graph"', document)
         self.assertIn("Architecture", document)
@@ -290,6 +295,27 @@ class SourceLinkTests(unittest.TestCase):
         self.assertNotIn("__GRAPH_DATA__", document)
         self.assertNotIn("__SERVER_MODE__", document)
         self.assertNotIn('<script src="https://', document)
+
+    def test_html_graph_fallback_quotes_project_paths_with_spaces(self):
+        with tempfile.TemporaryDirectory(prefix="lowkey graph ") as temporary:
+            root = pathlib.Path(temporary)
+            (root / "src").mkdir()
+            (root / "foundry.toml").write_text("[profile.default]\nsrc = 'src'\n", encoding="utf-8")
+            (root / "src" / "Force.sol").write_text(
+                "pragma solidity ^0.8.20; contract Force { function touch() external {} }",
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with patch.object(source_link_module, "open_html_file", return_value=False):
+                with contextlib.redirect_stdout(output):
+                    status = main(["link", "--root", str(root), "--format", "html"])
+
+            html_path = (root / ".lowkey" / "link-graph.html").resolve()
+            self.assertTrue(html_path.is_file())
+            open_line = next(line for line in output.getvalue().splitlines() if line.strip().startswith("OPEN "))
+            command = open_line.strip()[len("OPEN"):].strip()
+            self.assertEqual(shlex.split(command), ["xdg-open", str(html_path)])
+            self.assertEqual(status, 0)
 
     def test_focused_contract_graph_keeps_neighbourhood_and_existing_overview(self):
         temporary, root = self.fixture()
