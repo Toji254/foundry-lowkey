@@ -276,6 +276,10 @@ if [[ "${1:-}" == "memory" ]]; then
 fi
 
 # Contextual help for commands that are not handled by an earlier specialist
+if [[ "${1:-}" == "import" ]]; then
+    shift
+    exec python3 "$HOME/.lowkey/command_wrapper.py" "import" -- python3 "$HOME/.lowkey/import_helper.py" "$@"
+fi
 # route. Earlier adapters (link, AI, workflow, Hardhat, clean, etc.) retain their
 # own help contracts; build has its explicit guard in the build front door above.
 for arg in "$@"; do
@@ -311,10 +315,6 @@ if [[ "${1:-}" == "slither" ]]; then
     exec python3 "$HOME/.lowkey/command_wrapper.py" "slither" -- python3 "$HOME/.lowkey/slither_tools.py" "$@"
 fi
 
-if [[ "${1:-}" == "import" ]]; then
-    shift
-    exec python3 "$HOME/.lowkey/command_wrapper.py" "import" -- python3 "$HOME/.lowkey/import_helper.py" "$@"
-fi
 
 case "${1:-}" in
     # Short alias for the native coverage wrapper. Keep the native subcommand
