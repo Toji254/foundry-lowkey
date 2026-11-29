@@ -1503,27 +1503,27 @@ jobs:
           grep -q 'lk poc' <(lk -h)
           if ! lk self-test; then
             python3 - <<'PY'
-            import json
-            import sys
-            from pathlib import Path
+          import json
+          import sys
+          from pathlib import Path
 
-            runtime = Path.home() / ".lowkey"
-            sys.path.insert(0, str(runtime))
-            import lk
+          runtime = Path.home() / ".lowkey"
+          sys.path.insert(0, str(runtime))
+          import lk
 
-            address = "0x" + "1" * 40
-            root = lk.audit_context.foundry_project_root()
-            config = {"aliases": {}, "targets": {}, "project_roots": {}}
-            lk.remember_project_target(config, root, "one", address)
-            resolved_root = lk.audit_context.foundry_project_root(root)
-            print("TARGET_ALIAS_DIAGNOSTIC root=", str(root))
-            print("TARGET_ALIAS_DIAGNOSTIC resolved_root=", str(resolved_root))
-            print("TARGET_ALIAS_DIAGNOSTIC registry=", json.dumps(config.get("project_target_registry"), sort_keys=True))
-            print("TARGET_ALIAS_DIAGNOSTIC target_aliases=", json.dumps(lk.target_aliases(config, root), sort_keys=True))
-            print("TARGET_ALIAS_DIAGNOSTIC ownership=", lk._project_target_belongs_to_session(config, root, address))
-            print("TARGET_ALIAS_DIAGNOSTIC resolution=", lk.resolve_target_ref(config, "one", root))
-            print("TARGET_ALIAS_DIAGNOSTIC expected=", address)
-            PY
+          address = "0x" + "1" * 40
+          root = lk.audit_context.foundry_project_root()
+          config = {"aliases": {}, "targets": {}, "project_roots": {}}
+          lk.remember_project_target(config, root, "one", address)
+          resolved_root = lk.audit_context.foundry_project_root(root)
+          print("TARGET_ALIAS_DIAGNOSTIC root=", str(root))
+          print("TARGET_ALIAS_DIAGNOSTIC resolved_root=", str(resolved_root))
+          print("TARGET_ALIAS_DIAGNOSTIC registry=", json.dumps(config.get("project_target_registry"), sort_keys=True))
+          print("TARGET_ALIAS_DIAGNOSTIC target_aliases=", json.dumps(lk.target_aliases(config, root), sort_keys=True))
+          print("TARGET_ALIAS_DIAGNOSTIC ownership=", lk._project_target_belongs_to_session(config, root, address))
+          print("TARGET_ALIAS_DIAGNOSTIC resolution=", lk.resolve_target_ref(config, "one", root))
+          print("TARGET_ALIAS_DIAGNOSTIC expected=", address)
+          PY
             exit 1
           fi
           lk benchmark
