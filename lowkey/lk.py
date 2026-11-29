@@ -2762,6 +2762,46 @@ def activate_project_context(config, root=None):
         explicit_actor=(config.get("actor") if config.get("_ephemeral") is True else None),
     )
     project_root = Path(resolved["project_root"]).expanduser().resolve()
+
+    # A remembered project target can be detached by a fresh process until
+    # its managed-session identity is revalidated. Recover it automatically
+    # from the exact selected session's deployment receipt before dispatching
+    # the user's ordinary command; never make `lk target auto` a prerequisite.
+    if (
+        not resolved.get("target")
+        and resolved.get("target_selection_error")
+        and isinstance(resolved.get("network_session"), dict)
+        and not resolved.get("network_selection_error")
+        and not config.get("_explicit_rpc_unscoped")
+    ):
+        remembered = project_context_target(project_root)
+        recovered = _recover_managed_session_target(config, project_root, remembered)
+        if recovered:
+            address = recovered["address"]
+            contract = recovered["contract"]
+            artifact_path = recovered["artifact"]
+            runtime_state = recovered["runtime_state"]
+            alias = str((remembered or {}).get("contract") or contract)
+            config.setdefault("abi_paths", {})[address] = artifact_path
+            config["target"] = address
+            config["target_contract"] = contract
+            remember_project_target(config, project_root, alias, address, runtime_state=runtime_state)
+            save_config(config)
+            audit_context.set_target(
+                project_root,
+                address=address,
+                contract=contract,
+                artifact=artifact_path,
+                source="auto",
+            )
+            resolved["target"] = {
+                "address": address,
+                "contract": contract,
+                "artifact": artifact_path,
+                "source": "auto",
+            }
+            resolved.pop("target_selection_error", None)
+
     target = resolved.get("target") or {}
     address = target.get("address") if isinstance(target, dict) else None
 
@@ -14403,6 +14443,18 @@ def run_auto_target(config,name=None):
     if not records:
         existing = project_context_target(root)
         if existing:
+            current_target = active_project_target(config, root)
+            if (
+                current_target
+                and str(current_target).lower() == str(existing.get("address") or "").lower()
+            ):
+                state = _live_target_state(config, existing.get("address"), existing.get("artifact"))
+                if state.get("status") == "DEPLOYED" and state.get("verification") in {"MATCHED", "PROXY/CLONE MATCHED"}:
+                    print(f"Target already selected and LIVE: {existing.get('contract') or 'unknown'} -> {apply_labels(existing.get('address'), config)}")
+                    print(f"  Bytecode    : {state.get('code_size', 0)} bytes")
+                    print(f"  Chain       : {state.get('chain_id') or 'unknown'}")
+                    return 0
+
             recovered = _recover_managed_session_target(config, root, existing, requested=name)
             if recovered:
                 address = recovered["address"]
@@ -14428,18 +14480,6 @@ def run_auto_target(config,name=None):
                 print(f"Runtime         : LIVE and artifact-matched ({runtime_state.get('code_size', 0)} bytes)")
                 print("Session identity: verified (session, project, genesis, RPC, and runtime hash)")
                 return 0
-
-            current_target = active_project_target(config, root)
-            if (
-                current_target
-                and str(current_target).lower() == str(existing.get("address") or "").lower()
-            ):
-                state = _live_target_state(config, existing.get("address"), existing.get("artifact"))
-                if state.get("status") == "DEPLOYED" and state.get("verification") != "CODE MISMATCH":
-                    print(f"Target already selected and LIVE: {existing.get('contract') or 'unknown'} -> {apply_labels(existing.get('address'), config)}")
-                    print(f"  Bytecode    : {state.get('code_size', 0)} bytes")
-                    print(f"  Chain       : {state.get('chain_id') or 'unknown'}")
-                    return 0
 
             state = _live_target_state(config, existing.get("address"), existing.get("artifact"))
             if state.get("status") == "DEPLOYED" and state.get("verification") != "CODE MISMATCH":

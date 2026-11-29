@@ -704,6 +704,53 @@ class LowkeyCastTests(unittest.TestCase):
         self.assertIn("TARGET RESTORED FROM ACTIVE LOWKEY SESSION", output.getvalue())
         self.assertIn("runtime hash", output.getvalue())
 
+    def test_activate_project_context_restores_managed_target_for_ordinary_commands(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve()
+            address = "0x" + "9" * 40
+            artifact = str(root / "out" / "Force.sol" / "Force.json")
+            remembered = {"address": address, "contract": "Force", "artifact": None}
+            recovered = {
+                "address": address,
+                "contract": "Force",
+                "artifact": artifact,
+                "runtime_state": {"status": "DEPLOYED", "verification": "MATCHED", "code_size": 62},
+            }
+            resolved = {
+                "project_root": str(root),
+                "target": None,
+                "target_selection_error": "remembered target needs revalidation",
+                "network_session": {
+                    "id": "active-session",
+                    "name": "default",
+                    "rpc": "http://127.0.0.1:8545",
+                    "chain_id": 31337,
+                },
+                "network_selection_error": None,
+                "rpc": "http://127.0.0.1:8545",
+                "rpc_source": "managed-network",
+                "actor": "lab-deployer",
+            }
+            config = {}
+            with patch.object(lk, "resolve_runtime_context", return_value=resolved), \
+                 patch.object(lk, "project_context_target", return_value=remembered), \
+                 patch.object(lk, "_recover_managed_session_target", return_value=recovered) as recover, \
+                 patch.object(lk, "remember_project_target") as remember, \
+                 patch.object(lk, "save_config") as save, \
+                 patch.object(lk.audit_context, "set_target") as set_target:
+                result = lk.activate_project_context(config, root)
+
+        self.assertEqual(config["target"], address)
+        self.assertEqual(config["target_contract"], "Force")
+        self.assertEqual(config["abi_paths"][address], artifact)
+        self.assertEqual(result["target"]["source"], "auto")
+        self.assertNotIn("target_selection_error", result)
+        self.assertNotIn("_target_selection_error", config)
+        recover.assert_called_once_with(config, root, remembered)
+        remember.assert_called_once()
+        save.assert_called_once_with(config)
+        self.assertEqual(set_target.call_args.kwargs["source"], "auto")
+
     def test_auto_target_does_not_rebind_from_a_different_managed_session(self):
         address = "0x" + "d" * 40
         config = {
