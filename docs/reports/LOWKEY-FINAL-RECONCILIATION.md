@@ -69,8 +69,8 @@ The current dirty tree includes the substantial backend, test and graph frontend
 
 ## Verification
 
-The final full-suite run passed with **2,949 passed, 1 skipped, 1 warning, 0 failures** in 104.11 seconds. The real Chromium E2E passed the small-project workflow and large 200-contract / 1,400-function inventory/search scenario. Static checks (`git diff --check`, `bash -n`, compileall, JSON parsing) also passed. Details are in `LOWKEY-FINAL-REGRESSION-REPORT.md`.
+The initial reconciled implementation run passed with 2,949 tests; after the final launcher/catalog fix, the authoritative final run passed with **2,951 passed, 1 skipped, 1 warning, 0 failures** in 114.54 seconds. The real Chromium E2E passed the small-project workflow and large 200-contract / 1,400-function inventory/search scenario. Static checks (`git diff --check`, `bash -n`, compileall, JSON parsing) also passed. Exact final evidence is in `LOWKEY-FINAL-REGRESSION-REPORT.md`.
 
 ## Delivery state
 
-The implementation/test consolidation has been committed locally as `97db6916e1800372192b32526f1ad68db5c773ff` (`feat: consolidate Lowkey audit intelligence and safety workflows`). The report/evidence commit is being prepared separately. The remote push and installed `~/.foundry/bin/lk` refresh remain pending; no installed executable has been overwritten yet.
+The implementation/test consolidation was committed as `97db6916` (`feat: consolidate Lowkey audit intelligence and safety workflows`), the reconciliation reports as `42e39455` (`docs: record Lowkey reconciliation and acceptance evidence`), and the final build-help/launcher fix as `bf206b8d` (`fix: route build help through Lowkey native options`). These three commits were pushed to `origin/integration-test-drive` using normal fast-forward pushes. Local and remote HEADs match at `bf206b8d1d499229a4bed747cf8baa54f2f49734`. The final `bash install.sh` succeeded; `/home/rogue/.foundry/bin/lk` reports `Runtime: OK - installed runtime bf206b8d1d49`, and installed build/link help smoke tests passed. The final delivery details are in `LOWKEY-GIT-INTEGRATION.md`.

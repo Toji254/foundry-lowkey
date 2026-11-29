@@ -6,7 +6,7 @@
   "authoritative_branch": "integration-test-drive",
   "starting_head": "b0a3b0539fffd06518bde7868d3030abe512393c",
   "origin_integration_at_reconciliation": "b0a3b0539fffd06518bde7868d3030abe512393c",
-  "status": "IMPLEMENTATION_COMMITTED; documentation commit pending; remote push and installed-runtime synchronization pending",
+  "status": "PUBLISHED_TO_ORIGIN_INTEGRATION_TEST_DRIVE; INSTALLED_ON_LOWKEY_DEVICE; LOCAL_REMOTE_HEADS_EQUAL",
   "remote_branch_inventory": {
     "ref_count": 163,
     "ancestor_count": 53,
@@ -29481,11 +29481,11 @@
   "validation": {
     "python_suite": {
       "command": "python -m pytest -q -ra",
-      "passed": 2949,
+      "passed": 2951,
       "failed": 0,
       "skipped": 1,
       "warnings": 1,
-      "runtime_seconds": 104.11,
+      "runtime_seconds": 114.54,
       "skip": "tests/test_tier0.py:343: OpenSSL unavailable",
       "warning": "PytestCollectionWarning for TestPlanError in lowkey/test_planner.py:24"
     },
@@ -29515,7 +29515,17 @@
       "python -m compileall -q lowkey scripts/protocol-graph-browser-e2e.py",
       "JSON report parsing"
     ],
-    "external_transactions_broadcast": false
+    "external_transactions_broadcast": false,
+    "installed_runtime": {
+      "installer": "bash install.sh passed",
+      "executable": "/home/rogue/.foundry/bin/lk",
+      "runtime_hash": "bf206b8d1d49",
+      "build_help": "passed: Lowkey planner flags and installed Forge options including --via-ir",
+      "link_help": "passed: specialist help with --depth and --only",
+      "manifest_file_count": 123,
+      "launcher_source_matches": true,
+      "cli_source_matches": true
+    }
   },
   "explicit_limitations": [
     "The inventory enumerates all remote refs but deep implementation review focused on relevant feature streams; 110 non-ancestor refs are not all merge candidates.",
@@ -29523,5 +29533,15 @@
     "Proxy/runtime and operation-impact coverage remains bounded by explicitly exercised APIs, fixtures and command families.",
     "No remote branch has been pushed or local installation updated yet."
   ],
-  "implementation_commit": "97db6916e1800372192b32526f1ad68db5c773ff"
+  "implementation_commit": "bf206b8d1d499229a4bed747cf8baa54f2f49734",
+  "published_head": "bf206b8d1d499229a4bed747cf8baa54f2f49734",
+  "delivery": {
+    "branch": "integration-test-drive",
+    "local_head": "bf206b8d1d499229a4bed747cf8baa54f2f49734",
+    "remote_head": "bf206b8d1d499229a4bed747cf8baa54f2f49734",
+    "local_remote_equal": true,
+    "push": "normal fast-forward; no force-push",
+    "installed_device": "Lowkey",
+    "installed_executable": "/home/rogue/.foundry/bin/lk"
+  }
 }

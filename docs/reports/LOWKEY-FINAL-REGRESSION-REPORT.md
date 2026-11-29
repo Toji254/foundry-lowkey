@@ -15,15 +15,17 @@
 python -m pytest -q -ra
 ```
 
-**Result:**
+**Initial reconciliation result:** 2,949 passed, 1 skipped, 1 warning.
+
+**Final post-launcher/catalog result:**
 
 | Result | Count |
 |---|---:|
-| Passed | **2,949** |
+| Passed | **2,951** |
 | Failed | **0** |
 | Skipped | **1** |
 | Warnings | **1** |
-| Runtime | **104.11 seconds** |
+| Runtime | **114.54 seconds** |
 
 The skipped case is `tests/test_tier0.py:343`, which requires OpenSSL unavailable in this host environment. The warning is the existing `PytestCollectionWarning` for `TestPlanError` in `lowkey/test_planner.py:24` (pytest does not collect a class with an `__init__` constructor). The skip and warning are not counted as passed tests.
 
@@ -88,3 +90,18 @@ The full suite includes regression tests for transaction intent pinning, externa
 ## Delivery status
 
 This report validates the pre-commit working tree. Commit, push and installed `~/.foundry/bin/lk` synchronization are tracked separately in `LOWKEY-FINAL-RECONCILIATION.md`; do not infer that installation or publication occurred from the test result alone.
+
+## Published launcher and installed-runtime acceptance
+
+**Published branch HEAD:** `bf206b8d1d499229a4bed747cf8baa54f2f49734` (local and origin refs match).
+
+After the final launcher/help patch, the complete suite passed with **2,951 passed, 1 skipped, 1 warning, 0 failures** in **114.54 seconds**. The skip and warning are described above.
+
+The final installed-runtime smoke checks passed after `bash install.sh`:
+
+- `lk --version` reported `LowkeyCast 2.1` and `Runtime: OK - installed runtime bf206b8d1d49`.
+- `lk build --h` displayed Lowkey's own `--scope`, `--target`, `--low-memory`, `--plan`, `--guide`, and `--lazy` controls together with the installed Forge `forge build` options, including `--via-ir`.
+- `lk link --help` continued to use its dedicated source-navigation help and exposed `--depth <N>` and `--only <FILTER>`.
+- `bin/lk` matches `/home/rogue/.foundry/bin/lk`; `lowkey/lk.py` matches `/home/rogue/.lowkey/lk.py`. The installed manifest contains 123 runtime files and includes the protocol intelligence, EVM reachability, operation safety, composite audit and source explorer modules.
+
+The native `forge debug --help` bridge was also checked; the installed Forge binary reports `debug` as an unrecognized subcommand. That is a tool-version capability boundary, not a Lowkey help-routing failure.

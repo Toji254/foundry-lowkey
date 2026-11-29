@@ -64,3 +64,11 @@ This report preserves the existing 166-command static help/dispatch inventory fr
 - Protocol and proxy relationships retain static/runtime evidence distinctions. Candidate authority, invariant and graph relationships are not automatically confirmed facts.
 - The remote inventory has 163 refs: 53 are ancestors of the authoritative branch and 110 are not. Non-ancestry is not evidence that a branch should be merged.
 - Commit, push and installed-device synchronization are reported separately from code/test reconciliation.
+
+## Final publication and installation
+
+- Published authoritative commit: `bf206b8d1d499229a4bed747cf8baa54f2f49734`.
+- Local and remote `integration-test-drive` HEADs match exactly.
+- `bash install.sh` completed; installed runtime reports `OK` with hash `bf206b8d1d49`.
+- `lk build --h` and `lk link --help` installed smoke tests passed.
+- Final suite: 2,951 passed, 1 skipped, 1 warning, 0 failed.
