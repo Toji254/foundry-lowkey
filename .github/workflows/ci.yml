@@ -1498,7 +1498,7 @@ jobs:
           grep -q 'lk connect' <(lk -h)
           lk import --h
           lk import mappings
-          lk import contracts
+          lk import search Fixture
           lk connect --list
           lk connect structs mappings arrays enums bytes addresses
           lk connect import constructor
