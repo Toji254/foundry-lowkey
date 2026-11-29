@@ -1406,7 +1406,9 @@ jobs:
               } for name,row in result.get("runs",{}).items()},
           }, sort_keys=True))
           assert result["legacy_status"] == "BREAK", result
-          assert result["status"] == "OBSERVED", result
+          assert result["status"] == "LOCAL_PROFITABLE", result
+          assert result["target_authenticity"] == "unknown", result
+          assert result["proof_axes"]["confirmation_eligible"] is False, result
           assert result["freeze"]["verified"] is True, result
           assert result["same_entry_call_verified"] is True, result
           assert result["same_transaction_envelope_verified"] is True, result
