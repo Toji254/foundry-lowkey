@@ -10,10 +10,19 @@ import re
 import shutil
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 
-RPC = os.environ.get("LOWKEY_RPC_URL", "http://127.0.0.1:8545")
-ANVIL_KEY0 = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+try:
+    from _managed_test_lab import managed_test_lab
+except ModuleNotFoundError as error:
+    if error.name != "_managed_test_lab":
+        raise
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from _managed_test_lab import managed_test_lab
+
+RPC = os.environ.get("LOWKEY_RPC_URL", "")
+DEPLOYER_ADDRESS: str | None = None
 STEP_TARGET_SOURCE = "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\n\ncontract StepTarget {\n    uint256 public total;\n    address public lastRecipient;\n    bytes32 public lastLabel;\n\n    function exercise(address[] calldata recipients, uint256 amount, bool enabled)\n        external\n        returns (uint256)\n    {\n        require(enabled, \"DISABLED\");\n        require(recipients.length != 0, \"NO_RECIPIENTS\");\n        lastRecipient = recipients[0];\n        total += amount + recipients.length;\n        return total;\n    }\n\n    function exercisePair(uint256[2] calldata) external pure {\n        revert(\"EXPECTED_REVERT\");\n    }\n\n    function read(string calldata label) external pure returns (bytes32) {\n        return keccak256(bytes(label));\n    }\n}\n"
 
 
@@ -37,11 +46,11 @@ def find_tool(name: str, fallback: Path) -> str:
     raise AssertionError(f"Required tool is unavailable: {name}")
 
 
-def deploy_step_target(forge: str, root: Path) -> str:
+def deploy_step_target(forge: str, root: Path, deployer: str) -> str:
     output = run(
         [
             forge, "create", "src/StepTarget.sol:StepTarget",
-            "--rpc-url", RPC, "--private-key", ANVIL_KEY0, "--broadcast", "--json",
+            "--rpc-url", RPC, "--from", deployer, "--unlocked", "--broadcast", "--json",
         ],
         root,
         timeout=360,
@@ -61,6 +70,8 @@ def selector(cast: str, signature: str, cwd: Path) -> str:
 
 
 def main() -> int:
+    global RPC, DEPLOYER_ADDRESS
+
     forge = find_tool("forge", Path.home() / ".foundry" / "bin" / "forge")
     cast = find_tool("cast", Path.home() / ".foundry" / "bin" / "cast")
     lk = find_tool("lk", Path.home() / ".foundry" / "bin" / "lk")
@@ -146,12 +157,11 @@ def main() -> int:
             raise AssertionError(f"Installed Vm.sol does not contain function {name}(...).")
         cheat_signatures[name] = matches[:3]
 
-    evidence_root = Path.cwd() / ".audit" / "p1-step-acceptance"
-    if evidence_root.exists():
-        shutil.rmtree(evidence_root)
-    (evidence_root / "generated").mkdir(parents=True, exist_ok=True)
-    (evidence_root / "manifests").mkdir(parents=True, exist_ok=True)
-    (evidence_root / "refusals").mkdir(parents=True, exist_ok=True)
+    run_id = os.environ.get("GITHUB_RUN_ID") or f"local-{uuid.uuid4().hex}"
+    evidence_root = Path.cwd() / ".audit" / "p1-step-acceptance" / run_id
+    (evidence_root / "generated").mkdir(parents=True, exist_ok=False)
+    (evidence_root / "manifests").mkdir(parents=True, exist_ok=False)
+    (evidence_root / "refusals").mkdir(parents=True, exist_ok=False)
 
     generated = []
     refusals = []
@@ -172,184 +182,196 @@ def main() -> int:
             encoding="utf-8",
         )
         (root / "src" / "StepTarget.sol").write_text(STEP_TARGET_SOURCE, encoding="utf-8")
-        run([forge, "build"], root, timeout=360)
-        target = deploy_step_target(forge, root)
-        exercise_selector = selector(cast, "exercise(address[],uint256,bool)", root)
-        pair_selector = selector(cast, "exercisePair(uint256[2])", root)
-        read_selector = selector(cast, "read(string)", root)
+        with managed_test_lab(lk, cast, root, os.environ.copy(), "p1-step-acceptance") as lab:
+            RPC = lab.rpc_url
+            DEPLOYER_ADDRESS = lab.deployer
+            os.environ.update(lab.env)
+            run([forge, "build"], root, timeout=360)
+            target = deploy_step_target(forge, root, DEPLOYER_ADDRESS)
+            exercise_selector = selector(cast, "exercise(address[],uint256,bool)", root)
+            pair_selector = selector(cast, "exercisePair(uint256[2])", root)
+            read_selector = selector(cast, "read(string)", root)
 
-        common_steps = [
-            {"kind": "snapshot"},
-            {
-                "kind": "call",
-                "target": target,
-                "selector": exercise_selector,
-                "args": [
-                    {"type": "address[]", "value": [target]},
-                    {"type": "uint256", "value": 1},
-                    {"type": "bool", "value": True},
-                ],
-            },
-            {"kind": "assert"},
-            {"kind": "revert"},
-            {"kind": "warp", "value": 1700000000},
-            {"kind": "roll", "value": 100},
-            {
-                "kind": "expect",
-                "target": target,
-                "selector": pair_selector,
-                "args": [{"type": "uint256[2]", "value": [1, 2]}],
-                "expect": {"count": 1, "must_revert": True},
-            },
-            {
-                "kind": "unwind",
-                "target": target,
-                "selector": pair_selector,
-                "args": [{"type": "uint256[2]", "value": [1, 2]}],
-            },
-            {
-                "kind": "read",
-                "target": target,
-                "selector": read_selector,
-                "args": [{"type": "string", "value": "lowkey"}],
-            },
-        ]
+            common_steps = [
+                {"kind": "snapshot"},
+                {
+                    "kind": "call",
+                    "target": target,
+                    "selector": exercise_selector,
+                    "args": [
+                        {"type": "address[]", "value": [target]},
+                        {"type": "uint256", "value": 1},
+                        {"type": "bool", "value": True},
+                    ],
+                },
+                {"kind": "assert"},
+                {"kind": "revert"},
+                {"kind": "warp", "value": 1700000000},
+                {"kind": "roll", "value": 100},
+                {
+                    "kind": "expect",
+                    "target": target,
+                    "selector": pair_selector,
+                    "args": [{"type": "uint256[2]", "value": [1, 2]}],
+                    "expect": {"count": 1, "must_revert": True},
+                },
+                {
+                    "kind": "unwind",
+                    "target": target,
+                    "selector": pair_selector,
+                    "args": [{"type": "uint256[2]", "value": [1, 2]}],
+                },
+                {
+                    "kind": "read",
+                    "target": target,
+                    "selector": read_selector,
+                    "args": [{"type": "string", "value": "lowkey"}],
+                },
+            ]
 
-        for family in families:
-            manifest = {
-                "family": family,
-                "target_address": target,
-                "steps": common_steps,
-            }
-            manifest_path = root / f"{family}.json"
-            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-            output_relative = f"test/LowkeySteps_{family}.t.sol"
-            result = run([
-                lk, "steps", f"{family}.json",
-                "--root", str(root),
-                "--output", output_relative,
-                "--refusal-output", f"refusals/{family}.json",
-            ], Path.cwd())
-            payload = json.loads(result.stdout.strip().splitlines()[-1])
-            if payload.get("status") != "PROPOSED" or payload.get("family") != family:
-                raise AssertionError(f"Unexpected installed lk steps response for {family}: {payload}")
-            generated_path = root / output_relative
-            if not generated_path.is_file():
-                raise AssertionError(f"lk steps did not create {output_relative}")
-            source = generated_path.read_text(encoding="utf-8")
-            if f"contract LowkeySteps_{family}" not in source or "__LOWKEY_STEP_CODE__" in source:
-                raise AssertionError(f"Generated harness for {family} has unresolved template tokens.")
-            digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
-            if payload.get("harness_sha256") != digest:
-                raise AssertionError(f"Generated harness digest mismatch for {family}.")
-            shutil.copy2(generated_path, evidence_root / "generated" / generated_path.name)
-            shutil.copy2(manifest_path, evidence_root / "manifests" / manifest_path.name)
-            generated.append({
-                "family": family,
-                "status": payload["status"],
-                "harness": output_relative,
-                "harness_sha256": digest,
-                "step_count": payload["steps_rendered"],
+            for family in families:
+                manifest = {
+                    "family": family,
+                    "target_address": target,
+                    "steps": common_steps,
+                }
+                manifest_path = root / f"{family}.json"
+                manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+                output_relative = f"test/LowkeySteps_{family}.t.sol"
+                result = run([
+                    lk, "steps", f"{family}.json",
+                    "--root", str(root),
+                    "--output", output_relative,
+                    "--refusal-output", f"refusals/{family}.json",
+                ], Path.cwd())
+                payload = json.loads(result.stdout.strip().splitlines()[-1])
+                if payload.get("status") != "PROPOSED" or payload.get("family") != family:
+                    raise AssertionError(f"Unexpected installed lk steps response for {family}: {payload}")
+                generated_path = root / output_relative
+                if not generated_path.is_file():
+                    raise AssertionError(f"lk steps did not create {output_relative}")
+                source = generated_path.read_text(encoding="utf-8")
+                if f"contract LowkeySteps_{family}" not in source or "__LOWKEY_STEP_CODE__" in source:
+                    raise AssertionError(f"Generated harness for {family} has unresolved template tokens.")
+                digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+                if payload.get("harness_sha256") != digest:
+                    raise AssertionError(f"Generated harness digest mismatch for {family}.")
+                shutil.copy2(generated_path, evidence_root / "generated" / generated_path.name)
+                shutil.copy2(manifest_path, evidence_root / "manifests" / manifest_path.name)
+                generated.append({
+                    "family": family,
+                    "status": payload["status"],
+                    "harness": output_relative,
+                    "harness_sha256": digest,
+                    "step_count": payload["steps_rendered"],
+                })
+
+            invalid_cases = [
+                ("malformed-json", "broken.json", "{not-json", "unsupported_abi"),
+                ("missing-manifest", "missing.json", None, "out_of_scope"),
+            ]
+            for label, manifest_name, manifest_body, expected_reason in invalid_cases:
+                if manifest_body is not None:
+                    (root / manifest_name).write_text(manifest_body, encoding="utf-8")
+                refusal_relative = f"refusals/{label}.json"
+                result = subprocess.run(
+                    [lk, "steps", manifest_name, "--root", str(root),
+                     "--refusal-output", refusal_relative],
+                    cwd=Path.cwd(), text=True, capture_output=True, check=False,
+                )
+                if result.returncode != 2:
+                    raise AssertionError(
+                        f"Expected exit 2 for {label}; received {result.returncode}. "
+                        f"stdout={result.stdout[-3000:]} stderr={result.stderr[-3000:]}"
+                    )
+                refusal_path = root / refusal_relative
+                refusal = json.loads(refusal_path.read_text(encoding="utf-8"))
+                if refusal.get("reason") != expected_reason:
+                    raise AssertionError(f"{label} did not emit the expected machine-readable refusal: {refusal}")
+                shutil.copy2(refusal_path, evidence_root / "refusals" / f"{label}.json")
+                refusals.append({"kind": label, "reason": refusal["reason"], "exit_code": result.returncode})
+
+            for kind in ("flash_borrow", "reenter"):
+                family = "reentrancy"
+                manifest = {
+                    "family": family,
+                    "target_address": target,
+                    "steps": [{"kind": kind, "target": target, "selector": exercise_selector}],
+                }
+                manifest_name = f"refuse-{kind}.json"
+                manifest_path = root / manifest_name
+                manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+                refusal_relative = f"refusals/{kind}.json"
+                result = subprocess.run(
+                    [lk, "steps", manifest_name, "--root", str(root),
+                     "--output", f"test/SHOULD_NOT_EXIST_{kind}.t.sol",
+                     "--refusal-output", refusal_relative],
+                    cwd=Path.cwd(), text=True, capture_output=True, check=False,
+                )
+                if result.returncode != 2:
+                    raise AssertionError(
+                        f"Expected exit 2 for unsupported {kind}; received {result.returncode}. "
+                        f"stdout={result.stdout[-3000:]} stderr={result.stderr[-3000:]}"
+                    )
+                refusal_path = root / refusal_relative
+                refusal = json.loads(refusal_path.read_text(encoding="utf-8"))
+                if refusal.get("reason") != "backend_unsupported" or refusal.get("family") != family:
+                    raise AssertionError(f"Unsupported {kind} did not emit a machine-readable refusal: {refusal}")
+                if (root / f"test/SHOULD_NOT_EXIST_{kind}.t.sol").exists():
+                    raise AssertionError(f"Unsupported {kind} unexpectedly produced an executable harness.")
+                shutil.copy2(refusal_path, evidence_root / "refusals" / f"{kind}.json")
+                refusals.append({"kind": kind, "reason": refusal["reason"], "exit_code": result.returncode})
+
+            build = run([forge, "build"], root, timeout=360)
+            forge_output = build.stdout[-12000:] + "\n" + build.stderr[-12000:]
+            compiled_sources = sorted((root / "out").glob("LowkeySteps_*.t.sol/*.json"))
+            if not compiled_sources:
+                # Foundry output layout is contract-qualified, so look up artifacts by contract name.
+                compiled_sources = sorted((root / "out").rglob("LowkeySteps_*.json"))
+            compiled_names = sorted({
+                path.name.removesuffix(".json")
+                for path in compiled_sources
+                if path.name.removesuffix(".json").startswith("LowkeySteps_")
             })
-
-        invalid_cases = [
-            ("malformed-json", "broken.json", "{not-json", "unsupported_abi"),
-            ("missing-manifest", "missing.json", None, "out_of_scope"),
-        ]
-        for label, manifest_name, manifest_body, expected_reason in invalid_cases:
-            if manifest_body is not None:
-                (root / manifest_name).write_text(manifest_body, encoding="utf-8")
-            refusal_relative = f"refusals/{label}.json"
-            result = subprocess.run(
-                [lk, "steps", manifest_name, "--root", str(root),
-                 "--refusal-output", refusal_relative],
-                cwd=Path.cwd(), text=True, capture_output=True, check=False,
-            )
-            if result.returncode != 2:
+            expected_names = sorted(f"LowkeySteps_{family}" for family in families)
+            if compiled_names != expected_names:
                 raise AssertionError(
-                    f"Expected exit 2 for {label}; received {result.returncode}. "
-                    f"stdout={result.stdout[-3000:]} stderr={result.stderr[-3000:]}"
+                    f"Forge did not compile every Step family. expected={expected_names}, actual={compiled_names}\n"
+                    f"{forge_output[-6000:]}"
                 )
-            refusal_path = root / refusal_relative
-            refusal = json.loads(refusal_path.read_text(encoding="utf-8"))
-            if refusal.get("reason") != expected_reason:
-                raise AssertionError(f"{label} did not emit the expected machine-readable refusal: {refusal}")
-            shutil.copy2(refusal_path, evidence_root / "refusals" / f"{label}.json")
-            refusals.append({"kind": label, "reason": refusal["reason"], "exit_code": result.returncode})
 
-        for kind in ("flash_borrow", "reenter"):
-            family = "reentrancy"
-            manifest = {
-                "family": family,
-                "target_address": target,
-                "steps": [{"kind": kind, "target": target, "selector": exercise_selector}],
-            }
-            manifest_name = f"refuse-{kind}.json"
-            manifest_path = root / manifest_name
-            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-            refusal_relative = f"refusals/{kind}.json"
-            result = subprocess.run(
-                [lk, "steps", manifest_name, "--root", str(root),
-                 "--output", f"test/SHOULD_NOT_EXIST_{kind}.t.sol",
-                 "--refusal-output", refusal_relative],
-                cwd=Path.cwd(), text=True, capture_output=True, check=False,
-            )
-            if result.returncode != 2:
+            execution = run([forge, "test", "--fork-url", RPC, "-vv"], root, timeout=600)
+            forge_test_output = execution.stdout[-20000:] + "\n" + execution.stderr[-20000:]
+            global_summaries = re.findall(r"Test result:.*?([0-9]+) passed; ([0-9]+) failed", forge_test_output)
+            suite_summaries = re.findall(r"Suite result:.*?([0-9]+) passed; ([0-9]+) failed", forge_test_output)
+            if global_summaries:
+                total_passed = int(global_summaries[-1][0])
+                total_failed = int(global_summaries[-1][1])
+            else:
+                total_passed = sum(int(ok) for ok, _ in suite_summaries)
+                total_failed = sum(int(failed) for _, failed in suite_summaries)
+            if not (global_summaries or suite_summaries) or total_failed != 0:
+                raise AssertionError("Generated Step harnesses did not all execute successfully:\n" + forge_test_output[-12000:])
+            if total_passed != len(families):
                 raise AssertionError(
-                    f"Expected exit 2 for unsupported {kind}; received {result.returncode}. "
-                    f"stdout={result.stdout[-3000:]} stderr={result.stderr[-3000:]}"
+                    f"Expected {len(families)} executed Step family tests, observed {total_passed}.\n"
+                    + forge_test_output[-12000:]
                 )
-            refusal_path = root / refusal_relative
-            refusal = json.loads(refusal_path.read_text(encoding="utf-8"))
-            if refusal.get("reason") != "backend_unsupported" or refusal.get("family") != family:
-                raise AssertionError(f"Unsupported {kind} did not emit a machine-readable refusal: {refusal}")
-            if (root / f"test/SHOULD_NOT_EXIST_{kind}.t.sol").exists():
-                raise AssertionError(f"Unsupported {kind} unexpectedly produced an executable harness.")
-            shutil.copy2(refusal_path, evidence_root / "refusals" / f"{kind}.json")
-            refusals.append({"kind": kind, "reason": refusal["reason"], "exit_code": result.returncode})
-
-        build = run([forge, "build"], root, timeout=360)
-        forge_output = build.stdout[-12000:] + "\n" + build.stderr[-12000:]
-        compiled_sources = sorted((root / "out").glob("LowkeySteps_*.t.sol/*.json"))
-        if not compiled_sources:
-            # Foundry output layout is contract-qualified, so look up artifacts by contract name.
-            compiled_sources = sorted((root / "out").rglob("LowkeySteps_*.json"))
-        compiled_names = sorted({
-            path.name.removesuffix(".json")
-            for path in compiled_sources
-            if path.name.removesuffix(".json").startswith("LowkeySteps_")
-        })
-        expected_names = sorted(f"LowkeySteps_{family}" for family in families)
-        if compiled_names != expected_names:
-            raise AssertionError(
-                f"Forge did not compile every Step family. expected={expected_names}, actual={compiled_names}\n"
-                f"{forge_output[-6000:]}"
-            )
-
-        execution = run([forge, "test", "--fork-url", RPC, "-vv"], root, timeout=600)
-        forge_test_output = execution.stdout[-20000:] + "\n" + execution.stderr[-20000:]
-        global_summaries = re.findall(r"Test result:.*?([0-9]+) passed; ([0-9]+) failed", forge_test_output)
-        suite_summaries = re.findall(r"Suite result:.*?([0-9]+) passed; ([0-9]+) failed", forge_test_output)
-        if global_summaries:
-            total_passed = int(global_summaries[-1][0])
-            total_failed = int(global_summaries[-1][1])
-        else:
-            total_passed = sum(int(ok) for ok, _ in suite_summaries)
-            total_failed = sum(int(failed) for _, failed in suite_summaries)
-        if not (global_summaries or suite_summaries) or total_failed != 0:
-            raise AssertionError("Generated Step harnesses did not all execute successfully:\n" + forge_test_output[-12000:])
-        if total_passed != len(families):
-            raise AssertionError(
-                f"Expected {len(families)} executed Step family tests, observed {total_passed}.\n"
-                + forge_test_output[-12000:]
-            )
-        shutil.copy2(root / "src" / "StepTarget.sol", evidence_root / "StepTarget.sol")
+            shutil.copy2(root / "src" / "StepTarget.sol", evidence_root / "StepTarget.sol")
 
     report = {
         "status": "PASS",
         "source_sha": expected_git_sha,
         "installed_git_sha": installed_git_sha,
         "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "managed_network": {
+            "session_id": lab.session_id,
+            "rpc_url": lab.rpc_url,
+            "chain_id": 31337,
+            "process_owned": True,
+            "rpc_healthy": True,
+            "genesis_match": True,
+        },
         "template_sha256": template_digest,
         "forge_std_vm_sol": str(vm_sol),
         "verified_vm_signatures": cheat_signatures,

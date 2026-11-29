@@ -4911,6 +4911,36 @@ def _forge_control_run(root, fork_url, name, entry, spec, env, source_url=None, 
         for scenario_name, scenario_entry, artifact_rel, scenario_argv, fidelity in validated:
             artifact_path = artifact_paths[scenario_name]
             raw = json.loads(artifact_path.read_text(encoding="utf-8"))
+            raw_accesses = raw.get("accesses") if isinstance(raw, dict) else None
+            if not isinstance(raw_accesses, list) or not raw_accesses:
+                # A successful harness exit does not make an absent state-diff
+                # stream valid evidence. Preserve the execution fact but mark
+                # the trace itself as empty so the gate emits empty_trace rather
+                # than misclassifying it as a generic harness failure.
+                results[scenario_name] = {
+                    "backend": "forge-state-diff",
+                    "exit_code": proc.returncode,
+                    "execution_verified": proc.returncode == 0,
+                    "trace_empty": True,
+                    "trace_error": "Forge state-diff artifact contains no account accesses.",
+                    "metric": None,
+                    "metric_kind": "forge_trace_storage_uint256_delta",
+                    "metric_evidence": None,
+                    "chain_id": raw.get("chain_id") if isinstance(raw, dict) else None,
+                    "block_number": raw.get("block_number") if isinstance(raw, dict) else None,
+                    "fork_parent_hash": raw.get("fork_parent_hash") if isinstance(raw, dict) else None,
+                    "entry_call_sha256": None,
+                    "prestate_sha256": None,
+                    "canonical_trace_events": [],
+                    "trace_events": [],
+                    "call_trace": [],
+                    "derived_storage_accesses": [],
+                    "raw_account_accesses": [],
+                    "argv": scenario_argv,
+                    "state_diff_file": artifact_rel.as_posix(),
+                    "output_tail": combined[-2500:],
+                }
+                continue
             normalized = normalize_forge_state_diff(raw, expected_target=target)
             prestate_digest, full_prestate, scenario_parameters, excluded_scenario_slots, prestate_comparison = (
                 _forge_scenario_prestate(normalized, spec, scenario_name)
@@ -5486,17 +5516,25 @@ def control(args):
                 "promotion_cap":"SIMULATED_BREAK",
             }
 
-    scenario_errors=[name for name,_ in scenarios if rows.get(name,{}).get("trace_error")]
     execution_names=["control","attack"]
     if negative is not None:
         execution_names.append("negative_control")
+    empty_trace_scenarios = [
+        name for name in execution_names
+        if rows.get(name, {}).get("trace_empty") is True
+    ]
+    scenario_errors=[
+        name for name,_ in scenarios
+        if rows.get(name,{}).get("trace_error")
+        and rows.get(name,{}).get("trace_empty") is not True
+    ]
     execution_attempted=all(
         rows.get(name,{}).get("execution_verified") is True for name in execution_names
     )
     base_valid=(
         same_entry and same_prestate and same_trace_storage_values and same_chain and
         same_block and same_fork_anchor and trace_delta_verified and
-        evidence_requirements_verified and
+        evidence_requirements_verified and not empty_trace_scenarios and
         not scenario_errors and freeze_status.get("verified",False)
     )
     if backend=="anvil-calltracer":
@@ -5526,8 +5564,12 @@ def control(args):
 
     rejection_reasons=[]
     for name in ("control","attack","negative_control"):
-        if rows.get(name,{}).get("trace_error"):
+        if rows.get(name,{}).get("trace_error") and rows.get(name,{}).get("trace_empty") is not True:
             rejection_reasons.append(name+": "+rows[name]["trace_error"])
+    if empty_trace_scenarios:
+        rejection_reasons.append(
+            "Execution trace is empty for: " + ", ".join(empty_trace_scenarios) + "."
+        )
     if not same_entry: rejection_reasons.append("Control and attack do not share the same target entry call.")
     if not same_prestate: rejection_reasons.append("Control and attack manifest-declared pre-state digests differ.")
     if not same_trace_storage_values:
@@ -5605,6 +5647,8 @@ def control(args):
 
 
     rejection_codes=[]
+    if empty_trace_scenarios:
+        rejection_codes.append("empty_trace")
     if not same_entry:
         rejection_codes.append("fidelity_insufficient")
     if (not same_prestate or not same_trace_storage_values or not same_chain or
@@ -5718,6 +5762,9 @@ def control(args):
         ),
         "freeze":freeze_status,"negative_control_present":negative_control_present,
         "negative_control_verified":negative_control_verified,
+        "empty_trace_scenarios":empty_trace_scenarios,
+        "empty_trace_rejected":bool(empty_trace_scenarios and rejected),
+        "control_alternative":spec.get("control_alternative"),
         "control_delta":delta,"metric_name":spec.get("metric_name","attacker_gain"),
         "same_calls_id":spec["same_calls_id"],"execution_attempted":execution_attempted,
         "same_entry_call_verified":same_entry,

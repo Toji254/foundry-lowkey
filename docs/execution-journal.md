@@ -156,3 +156,78 @@ Then inspect the new GitHub Actions run for the exact pushed SHA. Require P0,
 Foundry integration, Vyper integration, Python, install, CLI smoke and all required
 jobs to pass before setting P0 green and automatically starting P1. Do not touch
 master.
+
+
+## Godmode continuation — P1 recovery and exact-CI diagnosis (2026-11-29 17:00 EAT)
+
+### Reconnected checkout verification
+
+- Desktop Commander device `Lowkey` reconnected and remote shell access is functional.
+- Verified `/home/rogue/foundry-lowkey` is on `integration-test-drive`, HEAD `2fdca3ee10c2706e0979ff929c92ecf36202b61b`, tracking `origin/integration-test-drive` with no branch drift.
+- Working-tree `git diff --check` passed. P1 code remains uncommitted. Separate README, CLI/help, install, network-manager, source-explorer, protocol-recon and autonomous-lab work is present; it is explicitly excluded from the Godmode change set.
+
+### Exact published-SHA CI review
+
+Inspected GitHub Actions run #10049 for exact SHA `2fdca3ee10c2706e0979ff929c92ecf36202b61b` and fetched job logs.
+
+- `p0-break-acceptance`: passed (job `141308973704`).
+- `p1-step-acceptance`: failed in the older checked-in reentrancy runner because it attempted to scrape a deterministic private key from the P0 source; it did not find one. The updated local runner now obtains accounts through a Lowkey-managed disposable network, no hard-coded key, no private-key scraping, and unlocked local test actors.
+- `foundry-integration`: failed at the inline reproof expectation. The old check required `result["status"] == "OBSERVED"` after a locally mined positive-profit replay. The current proof model deliberately distinguishes `LOCAL_PROFITABLE` from `PROFITABLE`/`FORK_*`; the workflow check is now updated to assert `LOCAL_PROFITABLE`, while separately asserting `target_authenticity == "unknown"` and `human_confirmation_required == true`. It therefore does not infer deployment authenticity or human confirmation.
+- Python, Vyper, Foundry toolchain, P2/P3 (in that pre-DAG run), protocol-graph and test-generation jobs passed. The complete run conclusion remains failure and is not a green phase gate.
+
+### P1 local evidence preserved
+
+- `.audit/p1-step-acceptance/local-final-20261129-134105/report.json`: 15 attack-family renderers compiled/executed; four negative/unsupported requests refused; status PASS.
+- `.audit/p1-reentrancy-acceptance/local-final-20261129-134105/report.json`: paired reentrancy acceptance PASS; freeze tampering rejected; weak/inadequate control rejected; empty Forge trace rejected; CEI mutation rejected.
+- Local reproof `reprove.json`: positive net ETH `999410675415396877 wei`; status `LOCAL_PROFITABLE`; authenticity `unknown`; deployment confirmation ineligible.
+- Both E2E reports include process-owned Lowkey-managed chain-31337 Anvil sessions with healthy RPC and matching genesis. The evidence archive's git source/installed SHA fields are null because this run used a source archive with no `.git` metadata. The refreshed exact-SHA CI result is mandatory.
+
+### Current active check
+
+A refreshed command is running on Lowkey:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Remote PID at launch: `134703`. Poll with `mcp__Remote_Desktop_Commander__read_process_output` using device ID `81ad42c2-9775-4a5b-913a-a52f6eaaf77e`. Update `.audit/godmode-state.json` and this journal with the final count, skipped count and exit status. Do not treat it as passed until the process prints the test summary and exits 0.
+
+### Exact next actions
+
+1. Capture the final result of PID `134703`; fix failures rather than relaxing tests.
+2. Rerun `scripts/p1-step-acceptance-e2e.py` and `scripts/p1-reentrancy-acceptance-e2e.py` from the live checkout with isolated installation state. Inspect their reports and confirm source/installed SHA now identify the committed candidate once available.
+3. Stage only `.github/workflows/ci.yml`'s P1 managed network, P0→P1→P2→P3 dependency, and `LOCAL_PROFITABLE` reproof assertion hunks. Exclude its CLI-import smoke hunk.
+4. Stage only `lowkey/godmode.py`, `lowkey/proof_evidence.py`, both P1 E2E scripts, `tests/test_proof_evidence.py`, this journal, the capability ledger, state JSON, and the two P1 local evidence folders. Do **not** stage `lowkey/lk.py` or `tests/test_command_help.py`; these contain independent CLI/help work. Exclude all README/install/network/source-explorer/protocol-recon/lab files.
+5. Inspect `git diff --cached --name-only`, every staged patch, and `git diff --cached --check`; commit only the P1 Godmode change set on `integration-test-drive`; push `HEAD:refs/heads/integration-test-drive` without force.
+6. Inspect every GitHub Actions job for the exact pushed SHA. Advance to P2 only when the P1 and all required integration/regression checks pass. No completion claim until all specification phases and Definition of Done pass.
+
+Resume safely:
+
+```bash
+cd /home/rogue/foundry-lowkey
+test "$(git branch --show-current)" = integration-test-drive
+git rev-parse HEAD
+git status --short --branch
+cat .audit/godmode-state.json
+```
+
+No command in this continuation checked out, modified or staged `master`. No user process was terminated.
+
+
+## P1 refreshed local gate — 2026-11-29 17:15 EAT
+
+Fresh live-checkout acceptance was executed after the previous source-archive run:
+
+- `python3 scripts/p1-step-acceptance-e2e.py` — PASS; 15/15 family renderers compiled and executed. Four explicit refusals: malformed JSON (`unsupported_abi`), absent manifest (`out_of_scope`), generic `flash_borrow` (`backend_unsupported`), and generic `reenter` (`backend_unsupported`). Evidence: `.audit/p1-step-acceptance/local-44c56d50cd584246b296df0ac982972c/report.json`; managed session `170f8b31-6b11-4c09-82a2-e4041495eeef`, chain 31337, process ownership, RPC health and genesis all verified.
+- `python3 scripts/p1-reentrancy-acceptance-e2e.py` — PASS. Evidence: `.audit/p1-reentrancy-acceptance/local-b445ce7f50304fad81e99c79ab888da3/report.json`; managed session `67f7116c-be2a-4be6-ad13-3def7af86117`, chain 31337, process ownership, RPC health and genesis all verified. Local reproof status `LOCAL_PROFITABLE`, net profit `999410675415396877 wei`, authenticity `unknown`. Paired Forge state-diff evidence was `SIMULATED_BREAK` and remains distinct from the separate mined economic reproof. Freeze tamper rejected as `digest_mismatch`; weak control rejected as `control_passed`; empty trace rejected as `empty_trace`; CEI mutation rejected as `control_passed`.
+- Fresh P1-focused regression — 128 tests passed, zero failures/errors/skips: `python3 -m unittest tests.test_proof_evidence tests.test_p1_reentrancy_acceptance tests.test_godmode tests.test_godmode_help -v`.
+
+### Full dirty-working-tree regression failure and attribution
+
+`python3 -m unittest discover -s tests -v` ran 2,911 tests in 162.994 seconds and exited 1: one failure, zero errors, one skip. The sole failure is `tests.test_command_help.CommandHelpTests.test_recommendation_footer_renders_for_successful_commands` at `tests/test_command_help.py:1683`; the footer contains two `  lk ` lines where its assertion expects one. This tests the separate uncommitted `lowkey/lk.py` CLI/footer work, which is outside the Godmode patch and has explicitly been excluded from staging.
+
+Attribution was checked on a detached, read-only test worktree of the exact base HEAD `2fdca3ee10c2706e0979ff929c92ecf36202b61b`: the same single test passed (`Ran 1 test ... OK`, exit 0). Main worktree still remained on `integration-test-drive` at the same SHA. This confirms a working-tree-only regression in the separate CLI diff, not a baseline or P1-owned failure. The CLI change is preserved; it must be resolved by its owner/workstream before claiming the *combined dirty working tree* regression suite is green.
+
+The fresh P1 reports have `source_sha: null` because no candidate commit SHA exists yet. `installed_git_sha=2fdca3ee...` is only the base commit identifier; it is not asserted as the identity of modified source. Exact candidate SHA acceptance must come from GitHub Actions after the P1 commit/push. The temporary `forge-std` checkout used installed tag v1.17.0 (`f3dae6e6ee381f25eb6a246f7da9b85c91a68219`); only its verified `Vm.sol` signatures were used.
+
+**Gate interpretation:** P1 local E2E and P1-owned unit suites pass. The complete dirty-working-tree suite is not green due to the independently attributable CLI footer regression. Exact candidate-SHA CI remains pending. Do not mark P1 phase complete or start P2 until the required P1 exact-SHA CI is green; independent P2 inspection can continue without claiming a phase transition.

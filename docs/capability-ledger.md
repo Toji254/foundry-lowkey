@@ -343,3 +343,55 @@ Measured at commit `75e5d79251798057df7141b56608626e816f048e` on 2026-11-29. Thi
 | Safe approval mutation resistance | `partial` | Real generated harness changed to boolean-only return decoding; compile succeeded and no-return fixture killed it at setup |
 
 **Local gate:** PASS. P0 E2E report: `.audit/p0-break-acceptance/local-f15099a41f3a4ecaa57be8db6e65f747/report.json` (working-tree SHA-256 `eb274f4c5d9ce8b5790a0bde1f5a156ec6df06e8570948ac9e1d887b3f39436a`, `6 generated harness hashes). Full Python suite: `Ran 2869 tests in 79.363s`, `OK (skipped=1)`. Exact branch-head GitHub Actions has not yet run for this candidate, so P0 remains `partial` until CI and integration checks pass. See `docs/execution-journal.md`.
+
+
+## Superseding execution checkpoint — 2026-11-29 17:00 EAT
+
+This checkpoint supersedes the stale P0-in-progress / candidate-SHA notes above. It
+records verified branch and CI facts as of this time; it does **not** claim overall
+Godmode completion.
+
+### Branch and P0
+
+- Working branch and upstream: `integration-test-drive` / `origin/integration-test-drive`.
+- Published P0 commit: `2fdca3ee10c2706e0979ff929c92ecf36202b61b`.
+- GitHub run [#10049](https://github.com/Toji254/foundry-lowkey/actions/runs/46250955799) is tied to that exact SHA. The dedicated `p0-break-acceptance` job (ID `141308973704`) passed. Python, Vyper, Foundry toolchain, protocol graph, P2/P3 jobs and test-generation jobs also passed in that run.
+- The overall run was **failure**, not green: `p1-step-acceptance` (ID `141308973694`) still ran the older key-scraping implementation and failed to find a private key in the P0 script; `foundry-integration` (ID `141308973706`) asserted `status == OBSERVED` even though its fixture expected the separate local-profitability axis. The current P1 working-tree runner removes the key dependency; the workflow's P1 reproof assertion is being aligned to `LOCAL_PROFITABLE` while authenticity remains `unknown` and deployment confirmation remains ineligible.
+- P0 local E2E report `.audit/p0-break-acceptance/local-b09ba71e1269482e8afca27897de39c7/report.json`: seven scenarios, explicit `unsupported_abi` refusal, decimal-scaling and boolean-only-approval mutations killed. The dedicated P0 CI job is the exact published-SHA evidence.
+
+### P1 implementation and local evidence
+
+P1 is implemented in the current checkout but is not yet committed or pushed. Its local acceptance evidence is:
+
+- Step renderer report: `.audit/p1-step-acceptance/local-final-20261129-134105/report.json`; `PASS`, 15/15 family renderers compiled and executed, four explicit refusals. Lowkey-managed Anvil session `e5a82bf1-b6d0-4aa5-a7bd-017f129b26d7`, chain 31337, process ownership/RPC health/genesis verified.
+- Paired reentrancy report: `.audit/p1-reentrancy-acceptance/local-final-20261129-134105/report.json`; `PASS`. Session `255fd4fd-831a-464d-9f1b-87d9ad25f4b2`, chain 31337, process ownership/RPC health/genesis verified. It exercises paired control/attack, freeze/tamper rejection, inadequate-control rejection, empty-trace rejection, and CEI mutation rejection.
+- Local reproof: `LOCAL_PROFITABLE`, net profit `999410675415396877 wei`, target authenticity `unknown`, confirmation eligibility `false`. This proves only the measured local execution and does not claim a forked deployment finding.
+- Those reports were generated from a clean source archive without `.git`; their `source_sha` and `installed_git_sha` are null. They are local acceptance evidence, not exact-candidate-SHA evidence. GitHub Actions must verify the committed candidate SHA.
+- The P1 scripts no longer use or extract private keys. They request a Lowkey-managed disposable test network and unlocked test actors; the P1 CI job no longer starts unmanaged Anvil.
+
+### P1 gate and next work
+
+Current phase: **P1 — local gate passed; exact-SHA CI pending**. The earlier full working-tree Python run passed 2,874 tests with one skipped; a refreshed regression run is currently underway and its result must be recorded before commit. The next exact-SHA workflow must pass P1, Foundry integration, Python, Vyper, install/smoke and all required downstream jobs. Fix failures without weakening assertions. `p2-first-fork-acceptance` must wait for P1; `p3-genericity-acceptance` must wait for P2.
+
+### Preservation boundary
+
+Only the following P1/Godmode files may enter the next commit: `lowkey/godmode.py`, `lowkey/proof_evidence.py`, the two P1 acceptance runners, `tests/test_proof_evidence.py`, the Godmode-owned hunks of `.github/workflows/ci.yml`, this ledger, the execution journal, the Godmode state JSON, and the two explicitly named P1 evidence folders. Do not stage `lowkey/lk.py`, `tests/test_command_help.py`, README, install/network/source-explorer/protocol-reconnaissance changes, or any lab/cross-chain files. The workflow's separate CLI-import smoke hunk is also excluded. Never use broad staging, cleanup, reset or stash commands.
+
+
+## P1 local gate verification update — 2026-11-29 17:15 EAT
+
+Fresh live-checkout acceptance was executed after the previous source-archive run:
+
+- `python3 scripts/p1-step-acceptance-e2e.py` — PASS; 15/15 family renderers compiled and executed. Four explicit refusals: malformed JSON (`unsupported_abi`), absent manifest (`out_of_scope`), generic `flash_borrow` (`backend_unsupported`), and generic `reenter` (`backend_unsupported`). Evidence: `.audit/p1-step-acceptance/local-44c56d50cd584246b296df0ac982972c/report.json`; managed session `170f8b31-6b11-4c09-82a2-e4041495eeef`, chain 31337, process ownership, RPC health and genesis all verified.
+- `python3 scripts/p1-reentrancy-acceptance-e2e.py` — PASS. Evidence: `.audit/p1-reentrancy-acceptance/local-b445ce7f50304fad81e99c79ab888da3/report.json`; managed session `67f7116c-be2a-4be6-ad13-3def7af86117`, chain 31337, process ownership, RPC health and genesis all verified. Local reproof status `LOCAL_PROFITABLE`, net profit `999410675415396877 wei`, authenticity `unknown`. Paired Forge state-diff evidence was `SIMULATED_BREAK` and remains distinct from the separate mined economic reproof. Freeze tamper rejected as `digest_mismatch`; weak control rejected as `control_passed`; empty trace rejected as `empty_trace`; CEI mutation rejected as `control_passed`.
+- Fresh P1-focused regression — 128 tests passed, zero failures/errors/skips: `python3 -m unittest tests.test_proof_evidence tests.test_p1_reentrancy_acceptance tests.test_godmode tests.test_godmode_help -v`.
+
+### Full dirty-working-tree regression failure and attribution
+
+`python3 -m unittest discover -s tests -v` ran 2,911 tests in 162.994 seconds and exited 1: one failure, zero errors, one skip. The sole failure is `tests.test_command_help.CommandHelpTests.test_recommendation_footer_renders_for_successful_commands` at `tests/test_command_help.py:1683`; the footer contains two `  lk ` lines where its assertion expects one. This tests the separate uncommitted `lowkey/lk.py` CLI/footer work, which is outside the Godmode patch and has explicitly been excluded from staging.
+
+Attribution was checked on a detached, read-only test worktree of the exact base HEAD `2fdca3ee10c2706e0979ff929c92ecf36202b61b`: the same single test passed (`Ran 1 test ... OK`, exit 0). Main worktree still remained on `integration-test-drive` at the same SHA. This confirms a working-tree-only regression in the separate CLI diff, not a baseline or P1-owned failure. The CLI change is preserved; it must be resolved by its owner/workstream before claiming the *combined dirty working tree* regression suite is green.
+
+The fresh P1 reports have `source_sha: null` because no candidate commit SHA exists yet. `installed_git_sha=2fdca3ee...` is only the base commit identifier; it is not asserted as the identity of modified source. Exact candidate SHA acceptance must come from GitHub Actions after the P1 commit/push. The temporary `forge-std` checkout used installed tag v1.17.0 (`f3dae6e6ee381f25eb6a246f7da9b85c91a68219`); only its verified `Vm.sol` signatures were used.
+
+**Gate interpretation:** P1 local E2E and P1-owned unit suites pass. The complete dirty-working-tree suite is not green due to the independently attributable CLI footer regression. Exact candidate-SHA CI remains pending. Do not mark P1 phase complete or start P2 until the required P1 exact-SHA CI is green; independent P2 inspection can continue without claiming a phase transition.

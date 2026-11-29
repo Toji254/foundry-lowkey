@@ -11,10 +11,22 @@ from lowkey.proof_evidence import (
 
 
 class ProofEvidenceTests(unittest.TestCase):
-    def test_fixture_profit_never_becomes_deployment_profit(self):
+    def test_fixture_real_funded_profit_is_local_only_not_deployment_profit(self):
         result = classify_proof("fixture", "real_funded", "profitable")
+        self.assertEqual(result["status"], "LOCAL_PROFITABLE")
+        self.assertEqual(result["target_authenticity"], "fixture")
+        self.assertFalse(result["target_authenticity_verified"])
+        self.assertFalse(result["confirmation_eligible"])
+        self.assertFalse(result["human_confirmed"])
+
+    def test_unknown_real_funded_profit_is_local_only_not_fork_profit(self):
+        result = classify_proof("unknown", "real_funded", "profitable")
+        self.assertEqual(result["status"], "LOCAL_PROFITABLE")
+        self.assertFalse(result["confirmation_eligible"])
+
+    def test_fixture_synthetic_result_remains_simulated_break(self):
+        result = classify_proof("fixture", "synthetic_state", "observed")
         self.assertEqual(result["status"], "SIMULATED_BREAK")
-        self.assertEqual(result["status_axes"]["target_authenticity"], "fixture")
 
     def test_confirmation_eligibility_requires_verified_fork_and_supported_fidelity(self):
         cases = [
@@ -79,6 +91,14 @@ class ProofEvidenceTests(unittest.TestCase):
             authenticity_verified=True,
         )
         self.assertEqual(result["status"], "FORK_OBSERVED")
+
+    def test_fixture_cannot_be_human_confirmed_as_deployment_finding(self):
+        result = classify_proof(
+            "fixture", "real_funded", "profitable", human_confirmed=True
+        )
+        self.assertEqual(result["status"], "LOCAL_PROFITABLE")
+        self.assertFalse(result["human_confirmed"])
+        self.assertFalse(result["confirmation_eligible"])
 
     def test_human_confirmation_is_never_inferred(self):
         self.assertEqual(classify_proof("forked_deployment", "real_funded", "profitable",

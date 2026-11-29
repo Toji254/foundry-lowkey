@@ -131,6 +131,7 @@ jobs:
         run: bash -n bin/lk install.sh scripts/install-verification-engines.sh scripts/install-lh-jev-shortcuts.sh
 
   p3-genericity-acceptance:
+    needs: p2-first-fork-acceptance
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -301,7 +302,7 @@ jobs:
           retention-days: 14
 
   p1-step-acceptance:
-    needs: foundry-toolchain
+    needs: [foundry-toolchain, p0-break-acceptance]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -360,38 +361,10 @@ jobs:
           forge install foundry-rs/forge-std --no-commit
           echo "LOWKEY_FORGE_STD=$ROOT/lib/forge-std" >> "$GITHUB_ENV"
 
-      - name: Start deterministic Anvil for P1 runtime acceptance
-        run: |
-          set -euo pipefail
-          anvil --silent \
-            --port 8545 \
-            --chain-id 31337 \
-            --mnemonic "test test test test test test test test test test test junk" \
-            --accounts 10 \
-            --balance 10000 \
-            --gas-price 1000000000 \
-            --block-base-fee-per-gas 1000000000 \
-            --gas-limit 30000000 \
-            --timestamp 1700000000 \
-            --hardfork cancun \
-            > /tmp/lowkey-p1-anvil.log 2>&1 &
-          for i in $(seq 1 30); do
-            if cast chain-id --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1; then
-              exit 0
-            fi
-            sleep 0.5
-          done
-          cat /tmp/lowkey-p1-anvil.log
-          exit 1
-
       - name: P1 installed-lk Step renderer execution acceptance
-        env:
-          LOWKEY_RPC_URL: http://127.0.0.1:8545
         run: python3 scripts/p1-step-acceptance-e2e.py
 
       - name: P1 paired reentrancy control and funded reproof acceptance
-        env:
-          LOWKEY_RPC_URL: http://127.0.0.1:8545
         run: python3 scripts/p1-reentrancy-acceptance-e2e.py
 
       - name: Upload P1 Step acceptance evidence
@@ -414,7 +387,7 @@ jobs:
           retention-days: 14
 
   p2-first-fork-acceptance:
-    needs: foundry-toolchain
+    needs: [foundry-toolchain, p1-step-acceptance]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -1503,7 +1476,7 @@ jobs:
           from pathlib import Path
           result = json.loads(Path("/tmp/lowkey-fixture/.audit/godmode/reprove.json").read_text())
           assert result["legacy_status"] == "LOCAL_PROFITABLE", result
-          assert result["status"] == "OBSERVED", result
+          assert result["status"] == "LOCAL_PROFITABLE", result
           assert result["target_authenticity"] == "unknown", result
           assert result["fidelity_label"] == "real_funded", result
           assert result["gas_used"] > 0, result
@@ -1515,7 +1488,7 @@ jobs:
           assert result["derived_storage_slots"], result
           target = result["target_address"].lower()
           assert any(item["address"].lower() == target for item in result["derived_storage_slots"]), result
-          print("PASS: LOCAL_PROFITABLE replay has positive net ETH after gas and populated trace-derived target storage evidence; proof status remains OBSERVED for unknown target authenticity")
+          print("PASS: LOCAL_PROFITABLE replay has positive net ETH after gas and populated trace-derived target storage evidence; deployment authenticity remains unknown and confirmation is ineligible")
           PY
           grep -q 'lk break --until-found' <(lk break --h)
           grep -q 'lk break --system' <(lk break --h)

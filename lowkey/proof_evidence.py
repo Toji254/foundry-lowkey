@@ -253,30 +253,46 @@ def classify_proof(target_authenticity="unknown", fidelity="unknown", outcome="o
         raise ValueError("fidelity must be one of: " + ", ".join(sorted(FIDELITIES)))
     if outcome not in OUTCOMES:
         raise ValueError("outcome must be one of: " + ", ".join(sorted(OUTCOMES)))
+
     authentic_fork = authenticity == "forked_deployment" and bool(authenticity_verified)
     realistic = fidelity == "real_funded"
-    if outcome == "rejected": status = "REJECTED"
-    elif outcome == "not_run": status = "UNPROVEN"
+
+    if outcome == "rejected":
+        status = "REJECTED"
+    elif outcome == "not_run":
+        status = "UNPROVEN"
+    elif authentic_fork and realistic and outcome == "profitable":
+        status = "PROFITABLE"
+    elif authentic_fork and fidelity in {"simulated_caller", "constrained_inputs"}:
+        status = "FORK_OBSERVED"
+    elif authentic_fork and realistic:
+        status = "FORK_REPRODUCED"
+    elif authentic_fork:
+        status = "FORK_OBSERVED"
+    elif realistic and outcome == "profitable" and authenticity != "forked_deployment":
+        # A mined, funded local execution can prove local economics without
+        # proving that the same target is an authentic deployed protocol.
+        # Keep this distinct from PROFITABLE/FORK_* and never make it eligible
+        # for deployment confirmation.
+        status = "LOCAL_PROFITABLE"
     elif authenticity in {"fixture", "local_reimplementation"} or fidelity in {
         "synthetic_state", "simulated_dependencies"
-    }: status = "SIMULATED_BREAK"
-    elif authentic_fork and fidelity in {"simulated_caller", "constrained_inputs"}: status = "FORK_OBSERVED"
-    elif authentic_fork and realistic and outcome == "profitable": status = "PROFITABLE"
-    elif authentic_fork and realistic: status = "FORK_REPRODUCED"
-    elif authentic_fork: status = "FORK_OBSERVED"
-    else: status = "OBSERVED"
-    if human_confirmed and outcome in {"observed", "profitable"}: status = "HUMAN_CONFIRMED"
-    # Eligibility is a separate evidence axis. A fixture, local reimplementation,
-    # unverified fork, synthetic state or simulated dependency set must never
-    # become eligible for confirmation as a deployed-target finding.
+    }:
+        status = "SIMULATED_BREAK"
+    else:
+        status = "OBSERVED"
+
     confirmation_eligible = (
         authentic_fork
         and fidelity in {"simulated_caller", "constrained_inputs", "real_funded"}
         and outcome in {"observed", "profitable"}
     )
+    if human_confirmed and confirmation_eligible:
+        status = "HUMAN_CONFIRMED"
+
     return {
         "target_authenticity": authenticity, "target_authenticity_verified": bool(authenticity_verified),
-        "fidelity": fidelity, "outcome": outcome, "human_confirmed": bool(human_confirmed), "status": status,
+        "fidelity": fidelity, "outcome": outcome, "human_confirmed": bool(human_confirmed and confirmation_eligible), "status": status,
         "confirmation_eligible": confirmation_eligible,
         "status_axes": {
             "target_authenticity": authenticity,
@@ -284,10 +300,16 @@ def classify_proof(target_authenticity="unknown", fidelity="unknown", outcome="o
             "outcome": outcome,
             "confirmation_eligible": confirmation_eligible,
         },
-        "status_policy": ("A fixture or local reimplementation cannot become deployment proof. "
+        "status_policy": (
+            "LOCAL_PROFITABLE means positive net profit was measured in a real-funded local execution; "
+            "it does not establish that the target is an authentic deployment. "
             "FORK_REPRODUCED/PROFITABLE require an independently verified forked deployment; "
-            "PROFITABLE additionally requires real-funded execution. HUMAN_CONFIRMED is explicit."),
+            "PROFITABLE additionally requires real-funded execution. "
+            "Fixtures, local reimplementations and unverified targets are never eligible for deployment confirmation. "
+            "HUMAN_CONFIRMED is explicit and requires confirmation eligibility."
+        ),
     }
+
 
 def _referenced_inputs(root, spec):
     found = set()
