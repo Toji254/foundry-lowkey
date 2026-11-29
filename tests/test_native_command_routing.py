@@ -101,6 +101,19 @@ class LauncherRoutingTests(unittest.TestCase):
         self.assertIn('if [[ "${1:-}" == "clean" ]]', launcher)
         self.assertIn('hardhat_tools.py" clean "$@"', launcher)
 
+    def test_build_help_preempts_build_planner_without_overriding_specialist_help(self):
+        launcher = (Path(__file__).resolve().parents[1] / "bin" / "lk").read_text(
+            encoding="utf-8"
+        )
+        debug_route = launcher.index('if [[ "${1:-}" == "forge" && "${2:-}" == "debug" ]]')
+        build_route = launcher.index('if [[ "${1:-}" == "build" ]]')
+        build_block = launcher[build_route:launcher.index("# Source risk is available", build_route)]
+        self.assertLess(debug_route, build_route)
+        self.assertLess(build_block.index('for arg in "$@"'), build_block.index('foundry_build.py'))
+        self.assertIn('exec python3 "$HOME/.lowkey/lk.py" "$@"', build_block)
+        self.assertIn("# A Hardhat test may be the first project command", launcher)
+        self.assertIn('# Contextual help for commands that are not handled by an earlier specialist', launcher)
+
     def test_build_and_test_are_not_short_circuited_to_forge(self):
         launcher = (Path(__file__).resolve().parents[1] / "bin" / "lk").read_text(
             encoding="utf-8"

@@ -99,6 +99,27 @@ class InstallSmokeTests(unittest.TestCase):
                     self.assertNotIn("forge clean", result.stdout + result.stderr)
 
 
+    def test_contextual_build_help_reaches_lowkey_before_build_adapter(self):
+        with tempfile.TemporaryDirectory() as home:
+            lowkey_dir = pathlib.Path(home) / ".lowkey"
+            lowkey_dir.mkdir()
+            (lowkey_dir / "lk.py").write_text(
+                "import sys\nprint('LOWKEY_HELP_ROUTED', *sys.argv[1:])\n",
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env["HOME"] = home
+            result = subprocess.run(
+                ["bash", str(ROOT / "bin" / "lk"), "build", "--h"],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("LOWKEY_HELP_ROUTED build --h", result.stdout)
+            self.assertNotIn("foundry_build.py", result.stdout + result.stderr)
+
     def test_install_publishes_current_runtime_and_manifest(self):
         with tempfile.TemporaryDirectory() as home:
             env = os.environ.copy()

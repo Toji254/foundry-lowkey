@@ -33379,13 +33379,25 @@ def _apply_command_help_audit_catalog():
         "build": {
             "forms": [
                 ("lk build", "Compile the current selected project through its detected native build backend.", "lk build"),
+                ("lk build --scope <full|production|tests|scripts>", "Select the build scope for a Foundry project.", "lk build --scope production --plan"),
+                ("lk build --target <SOURCE|CONTRACT>", "Build one source file or uniquely named contract with target scope.", "lk build --target Vault --plan"),
+                ("lk build --root <DIR> [--member <MEMBER>]", "Select a project or explicit workspace member before planning the build.", "lk build --root packages/perps --scope production"),
                 ("lk build [backend options...]", "Pass backend-compatible build options when the selected project supports them.", "lk build --offline"),
             ],
             "options": [
-                ("Backend-specific build options", "Foundry projects accept Foundry build options; other project types may support a different option set.", "lk forge build --help"),
+                ("--root <DIR>", "Select the project/package root; package-local configuration takes precedence.", "lk build --root packages/perps --scope production"),
+                ("--member <MEMBER>", "Select an explicit workspace member by index, name or path.", "lk build --member perps --scope production"),
+                ("--scope <full|production|tests|scripts|target>", "Choose the build scope; target scope is selected with --target.", "lk build --scope production --plan"),
+                ("--target <SOURCE|CONTRACT>", "Build one source file or uniquely named contract. Cannot be combined with another non-default scope.", "lk build --target Vault --plan"),
+                ("--low-memory", "Force one compiler worker instead of detected concurrency.", "lk build --low-memory"),
+                ("--plan", "Show the selected package, resource plan and exact command without compiling.", "lk build --scope production --plan"),
+                ("--json", "Print the machine-readable build plan before execution.", "lk build --scope production --json"),
+                ("--guide", "For this build only, explain a build failure and offer source-grounded clues; no project files are edited.", "lk build --guide"),
+                ("--lazy", "For this build only, may repair one eligible local Solidity test and rerun the build/test with rollback on failed checks.", "lk build --lazy"),
+                ("Forge build options...", "Additional options are passed to forge build only when a Foundry backend is selected.", "lk build --skip test"),
             ],
             "notes": [
-                ("Project routing", "Lowkey detects the project's backend first; it does not force a non-Foundry project through Forge.", "lk detect"),
+                ("Project routing", "Lowkey detects the project's backend first; it does not force a non-Foundry project through Forge. Scope/resource options are Lowkey planner controls; extra Forge options are only forwarded for Foundry.", "lk build --scope production --plan"),
             ],
         },
         "test": {

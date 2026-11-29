@@ -169,6 +169,15 @@ fi
 # resource/config plan first. Non-Foundry projects fall back to the original
 # repository-native build router rather than being forced through Forge.
 if [[ "${1:-}" == "build" ]]; then
+    # Build is routed before the generic contextual-help shim below, so handle
+    # help here explicitly. A help request must never trigger the build planner.
+    for arg in "$@"; do
+        case "$arg" in
+            --h|--help|-h|help)
+                exec python3 "$HOME/.lowkey/lk.py" "$@"
+                ;;
+        esac
+    done
     shift
     exec python3 "$HOME/.lowkey/command_wrapper.py" "build" -- python3 "$HOME/.lowkey/foundry_build.py" "$@"
 fi
@@ -266,6 +275,9 @@ if [[ "${1:-}" == "memory" ]]; then
     exec python3 "$HOME/.lowkey/command_wrapper.py" "memory" -- python3 "$HOME/.lowkey/experience_memory.py" "$@"
 fi
 
+# Contextual help for commands that are not handled by an earlier specialist
+# route. Earlier adapters (link, AI, workflow, Hardhat, clean, etc.) retain their
+# own help contracts; build has its explicit guard in the build front door above.
 for arg in "$@"; do
     case "$arg" in
         --h|--help|-h|help)
