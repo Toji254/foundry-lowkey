@@ -189,3 +189,137 @@ The PRs below are assessed against the reviewed integration head, not their stal
 ### Phase 1 gate
 
 **Opcode Intelligence Phase 1: NOT AUTHORIZED.** The AST-specific candidate gate is green, but the integration architecture is not reconciled. The #73/#76 feature stack must be decomposed, #77's adapter fixes must be evaluated against the richer storage implementation, and #79/#80 must be ported and jointly validated. Freeze the Phase 1 base only after those decisions are implemented on a current branch and its exact-head full CI passes.
+
+## 2026-11-29 measured Godmode execution baseline
+
+Measured on integration-test-drive at 56cb811d7511326ad1209d30499627d5d26c0e8e. Earlier ledger sections are historical snapshots, not current evidence.
+
+### Executed baseline
+
+| Check | Result |
+|---|---|
+| CI Python compile list | PASS (exit 0) |
+| Full Python suite | PASS: 2,867 tests, 97.325s, 1 skipped |
+| P0-focused Python suite | PASS: 134 tests |
+| P0 receiver fixture | PASS: 5 Foundry tests, 0 failed/skipped |
+| Foundry / Anvil | 1.9.0 |
+| Exact-SHA CI run 10047 | FAIL: P0, Vyper, Foundry integration |
+| CI URL | https://github.com/Toji254/foundry-lowkey/actions/runs/46206931787 |
+| Branch protection read | UNRESOLVED: GitHub integration HTTP 403 |
+
+Pre-existing user changes lowkey/source_explorer.py and tests/test_source_explorer.py remain untouched. User-owned Anvil PID 59595 on 127.0.0.1:8545 must not be stopped, reset, adopted or used.
+
+### Registered capabilities (44 rows)
+
+| ID | Capability | State | Module locations | Gap / refusal |
+|---|---|---|---|---|
+| CAP-01 | cheat-fingerprint | partial | lowkey/break_engine.py; lowkey/godmode.py | Static fingerprints are leads, not exploit proof. |
+| CAP-02 | control | partial | lowkey/godmode.py; lowkey/break_engine.py | Freeze/validate exists; all seven cases not verified for every family. |
+| CAP-03 | mutation-score | partial | lowkey/lk.py; lowkey/godmode.py | General mutation route exists; P0 decimal/approval mutants not killed. |
+| CAP-04 | target-coverage | partial | lowkey/lk.py; lowkey/godmode.py | Coverage exists; full exact-SHA end-to-end gate not re-run. |
+| CAP-05 | provenance | partial | lowkey/proof_evidence.py; lowkey/godmode.py | Provenance exists; full artifact digest binding not proved. |
+| CAP-06 | sandbox | partial | lowkey/lk.py; lowkey/operation_safety.py | Sandbox exists; supported environment acceptance incomplete. |
+| CAP-07 | decompile | adapter_required | lowkey/clone_tools.py; lowkey/lk.py | External decompiler adapter remains required. |
+| CAP-08 | storage-infer | partial | lowkey/storage_trace.py; lowkey/token_economics.py | Inference exists; exactness limited to observed storage evidence. |
+| CAP-09 | proxy-resolve | partial | lowkey/proxy_engine.py; lowkey/token_economics.py | Proxy paths exist; full identity taxonomy acceptance incomplete. |
+| CAP-10 | selectors-full | partial | lowkey/clone_tools.py; lowkey/proxy_engine.py | Selector recovery exists; provenance/confidence acceptance incomplete. |
+| CAP-11 | cfg | partial | lowkey/source_graph.py; lowkey/source_ast.py | Control flow is not a complete execution CFG. |
+| CAP-12 | reentrancy-graph | partial | lowkey/source_graph.py; lowkey/break_engine.py | Source relationships exist; dynamic proof incomplete. |
+| CAP-13 | fallback-map | partial | lowkey/break_engine.py; lowkey/source_graph.py | Static callback map exists; family acceptance incomplete. |
+| CAP-14 | calldata-mine | partial | lowkey/lk.py; lowkey/clone_tools.py | Calldata tools exist; historical archive corpus not integrated. |
+| CAP-15 | attack-forge | partial | lowkey/break_engine.py; lowkey/templates | Harness generator exists; not all families pass seven cases. |
+| CAP-16 | invariant-forge | partial | lowkey/test_generation.py; lowkey/generation_plugins.py | Invariant generation exists; archetype models/campaigns incomplete. |
+| CAP-17 | archetype | partial | lowkey/archetypes; lowkey/archetype* | Ten data packs exist; full P3 acceptance incomplete. |
+| CAP-18 | token-weird | partial | lowkey/break_engine.py; tests/fixtures/acceptance/p0-compatibility | Some non-standard token fixtures exist; token matrix incomplete. |
+| CAP-19 | oracle-map | partial | lowkey/break_engine.py; lowkey/token_economics.py | Oracle signals exist; manipulation/unwind execution incomplete. |
+| CAP-20 | flashmax | adapter_required | lowkey/adapters absent; lowkey/break_engine.py | Aave V3, Balancer V2, Uniswap V3 adapters incomplete. |
+| CAP-21 | time | partial | lowkey/break_engine.py; lowkey/godmode.py | Time probes exist; complete boundary campaigns incomplete. |
+| CAP-22 | sig-matrix | partial | lowkey/break_engine.py; lowkey/token_economics.py | Signature checks exist; full replay grid incomplete. |
+| CAP-23 | init-frontrun | partial | lowkey/proxy_engine.py; lowkey/break_engine.py | Initializer checks exist; complete semantic fixture/fork gate incomplete. |
+| CAP-24 | path | adapter_required | lowkey/lk.py | Symbolic execution adapter not verified. |
+| CAP-25 | compose | partial | lowkey/attack_synthesis.py; lowkey/protocol_graph.py | Attack synthesis exists; full bounded multi-family execution incomplete. |
+| CAP-26 | fidelity | partial | lowkey/proof_evidence.py; lowkey/trace_schema.py | Fidelity evidence exists; dual-axis promotion not proven across routes. |
+| CAP-27 | reprove | partial | lowkey/token_economics.py; lowkey/proof_evidence.py | Some cheatcode-free reproof exists; broad acceptance incomplete. |
+| CAP-28 | economic | partial | lowkey/token_economics.py; lowkey/break_engine.py | Valuation exists; generic all-assets cost model incomplete. |
+| CAP-29 | gas-ladder | partial | lowkey/break_engine.py; lowkey/lk.py | Gas/DoS checks partial; acceptance incomplete. |
+| CAP-30 | state-diff | partial | lowkey/forge_state_diff.py; lowkey/storage_trace.py | Forge diff exists; independent backend parity incomplete. |
+| CAP-31 | watch | partial | lowkey/lk.py; lowkey/network_manager.py | Monitoring exists; persistent watcher acceptance incomplete. |
+| CAP-32 | godmode | partial | lowkey/godmode.py; lowkey/capability_registry.py | Source-led orchestrator exists; full pipeline incomplete. |
+| CAP-33 | custody | partial | lowkey/godmode.py; lowkey/protocol_graph.py | Authority map exists; runtime reconciliation incomplete. |
+| CAP-34 | questions | partial | lowkey/godmode.py; lowkey/ai_harness.py | Question-driven review exists; full evidence gate incomplete. |
+| CAP-35 | agent-split | partial | lowkey/agent_runtime.py; lowkey/multiwave_audit.py | Role-based analysis exists; offline authority tests incomplete. |
+| CAP-36 | verify-hack | adapter_required | lowkey/attack_research.py; lowkey/attack_synthesis.py | Historical replay adapter/pipeline incomplete. |
+| CAP-37 | unravel | partial | lowkey/trace_evidence.py; lowkey/lk.py | Call tree exists; arbitrary trace provider support incomplete. |
+| CAP-38 | bundle | adapter_required | lowkey/adapters absent; lowkey/lk.py | Private bundle simulator not available; never submit bundles. |
+| CAP-39 | sandwich | adapter_required | lowkey/adapters absent; lowkey/lk.py | Local mempool/pool simulator not available; defensive simulation only. |
+| CAP-40 | fork-cache | partial | lowkey/network_manager.py; lowkey/lk.py | Managed fork identity exists; reusable cache gate incomplete. |
+| CAP-41 | upgrade-diff | partial | lowkey/proxy_engine.py; lowkey/source_graph.py | Upgrade comparison exists; verified storage layout diff incomplete. |
+| CAP-42 | cross-vm | partial | lowkey/analysis_adapters.py; lowkey/verification_adapters.py | Language routes exist; distinct VM schemas/acceptance incomplete. |
+| CAP-43 | learn | partial | lowkey/experience_memory.py; lowkey/evidence_ledger.py | Learning interface exists; validate-only incident ingestion incomplete. |
+| CAP-44 | report | partial | lowkey/godmode.py; lowkey/evidence_ledger.py | Report rendering exists; frozen-artifact-only gate incomplete. |
+
+No registry label is promoted to fully_implemented without all applicable seven acceptance cases on this SHA.
+
+### Discovered attack families (15)
+
+| Family | Kind (provisional) | State | Seven-case gate |
+|---|---|---|---|
+| reentrancy | economic | partial | AC-1 through AC-7 not all verified |
+| replay | economic | partial | AC-1 through AC-7 not all verified |
+| access | semantic | partial | AC-1 through AC-7 not all verified |
+| accounting | economic | partial | AC-1 through AC-7 not all verified |
+| boundary | semantic | partial | AC-1 through AC-7 not all verified |
+| time | semantic | partial | AC-1 through AC-7 not all verified |
+| upgrade | semantic | partial | AC-1 through AC-7 not all verified |
+| callback | economic | partial | AC-1 through AC-7 not all verified |
+| oracle | economic | partial | AC-1 through AC-7 not all verified |
+| economic | economic | partial | AC-1 through AC-7 not all verified |
+| erc20 | economic | partial | AC-1 through AC-7 not all verified |
+| proxy | economic | partial | AC-1 through AC-7 not all verified |
+| storage | economic | partial | AC-1 through AC-7 not all verified |
+| signature | semantic | partial | AC-1 through AC-7 not all verified |
+| dos | semantic | partial | AC-1 through AC-7 not all verified |
+
+### Archetype packs (10)
+
+| Archetype | File present | State |
+|---|---|---|
+| vault4626 | yes | partial: pack exists; seven-case invariant acceptance not verified |
+| lending | yes | partial: pack exists; seven-case invariant acceptance not verified |
+| amm_cp | yes | partial: pack exists; seven-case invariant acceptance not verified |
+| amm_concentrated | yes | partial: pack exists; seven-case invariant acceptance not verified |
+| staking | yes | partial: pack exists; seven-case invariant acceptance not verified |
+| bridge | yes | partial: pack exists; seven-case invariant acceptance not verified |
+| governance | yes | partial: pack exists; seven-case invariant acceptance not verified |
+| nft | yes | partial: pack exists; seven-case invariant acceptance not verified |
+| escrow | yes | partial: pack exists; seven-case invariant acceptance not verified |
+| proxy | yes | partial: pack exists; seven-case invariant acceptance not verified |
+
+Proposed and not yet supported: oracle_dependent, restaking, intent_solver, erc4337.
+
+### P0 acceptance cases
+
+| Case | Existing evidence | State |
+|---|---|---|
+| Dynamic address[] with attacker recipient | scripts/p0-break-acceptance-e2e.py | E2E route exists; CI blocked by unmanaged-Anvil refusal |
+| Fixed-size array exact length | tests/test_abi_support.py and tests/test_break_engine.py | Unit-only; E2E absent |
+| Six-decimal funding | P0 script and renderer tests | E2E not yet completed |
+| USDT no-return/reset approval | P0 script and Foundry helper fixture | E2E not yet completed |
+| ERC-777 ERC1820 registration and callback | P0Compatibility.t.sol | PASS, executed |
+| ERC-1155 single/batch callback and ERC165 | P0Compatibility.t.sol | PASS, executed |
+| ERC-721 callback | P0Compatibility.t.sol | PASS, executed |
+| Unsupported tuple refusal | ABI tests | Partial; schema-valid CLI refusal not proven |
+| Missing/malformed decimals | missing metadata test exists; malformed fixture absent | Partial |
+| Decimal scaling mutation killed | no P0 E2E mutation gate found | Missing |
+| Boolean-only approval mutation killed | no P0 E2E mutation gate found | Missing |
+
+### Filesystem and CI findings
+
+- Core existing modules: break_engine.py, godmode.py, ai_harness.py, trace_schema.py, trace_evidence.py, trace_parity.py, forge_state_diff.py, storage_trace.py, token_economics.py, abi_support.py, network_manager.py.
+- Ten archetype packs exist. lowkey/templates exists but was empty when inspected. lowkey/adapters, lowkey/trace and lowkey/refs do not exist; map equivalent existing modules before adding modules to avoid duplication.
+- P0/Vyper CI failures show direct backgrounded Anvil does not satisfy Lowkey's process-owned managed-session gate. Keep that runtime security check strict.
+- Installed normal ~/.lowkey reports stale source_explorer.py; use isolated HOME for install testing.
+
+### Current phase
+
+P0 IN PROGRESS. Correct the disposable E2E network lifecycle, preserve fixture deployer reproducibility without persisting keys, then add fixed-array E2E, malformed decimals and two executable mutation-kill cases.

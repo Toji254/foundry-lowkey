@@ -1,0 +1,127 @@
+{
+  "active_processes": {
+    "agent_managed_pids": [],
+    "user_owned_processes_observed": [
+      {
+        "address": "127.0.0.1:8545",
+        "must_not_terminate_or_reuse": true,
+        "pid": 59595,
+        "process": "anvil"
+      }
+    ]
+  },
+  "baseline_checks": [
+    {
+      "command": "CI py_compile file list from .github/workflows/ci.yml",
+      "exit_code": 0,
+      "id": "BASE-PYCOMPILE",
+      "status": "passed"
+    },
+    {
+      "command": "python3 -m unittest discover -s tests -v",
+      "exit_code": 0,
+      "id": "BASE-UNIT",
+      "summary": "2867 tests; 97.325s; OK (skipped=1)"
+    },
+    {
+      "command": "python3 -m unittest tests.test_abi_support tests.test_break_engine tests.test_token_economics -v",
+      "exit_code": 0,
+      "id": "BASE-P0-FOCUSED",
+      "summary": "134 tests; OK"
+    },
+    {
+      "command": "cd tests/fixtures/acceptance/p0-compatibility && forge test -vv",
+      "exit_code": 0,
+      "id": "BASE-P0-RECEIVERS",
+      "summary": "5 passed; 0 failed; 0 skipped"
+    },
+    {
+      "command": "GitHub Actions run 10047",
+      "exit_code": 1,
+      "id": "BASE-CI",
+      "status": "failed",
+      "url": "https://github.com/Toji254/foundry-lowkey/actions/runs/46206931787"
+    }
+  ],
+  "baseline_commit": "56cb811d7511326ad1209d30499627d5d26c0e8e",
+  "blockers": [
+    {
+      "capability_id": "P0-E2E-NETWORK",
+      "detail": "E2E tests start unmanaged Anvil but Lowkey requires process-owned identity-verified managed sessions; fix test orchestration without relaxing safety.",
+      "reason_code": "backend_unsupported"
+    },
+    {
+      "capability_id": "GITHUB-BRANCH-PROTECTION",
+      "detail": "GitHub branch protection endpoint returned HTTP 403; read unresolved.",
+      "reason_code": "out_of_scope"
+    }
+  ],
+  "branch": "integration-test-drive",
+  "current_commit": "56cb811d7511326ad1209d30499627d5d26c0e8e",
+  "current_phase": "P0",
+  "current_sha_ci": {
+    "conclusion": "failure",
+    "failed_jobs": [
+      "p0-break-acceptance",
+      "vyper-integration",
+      "foundry-integration"
+    ],
+    "head_sha": "56cb811d7511326ad1209d30499627d5d26c0e8e",
+    "run_id": 46206931787,
+    "run_number": 10047,
+    "skipped_jobs": [
+      "verification-live-foundry"
+    ],
+    "url": "https://github.com/Toji254/foundry-lowkey/actions/runs/46206931787"
+  },
+  "inventory": {
+    "archetype_pack_ids": [
+      "vault4626",
+      "lending",
+      "amm_cp",
+      "amm_concentrated",
+      "staking",
+      "bridge",
+      "governance",
+      "nft",
+      "escrow",
+      "proxy"
+    ],
+    "attack_family_ids": [
+      "reentrancy",
+      "replay",
+      "access",
+      "accounting",
+      "boundary",
+      "time",
+      "upgrade",
+      "callback",
+      "oracle",
+      "economic",
+      "erc20",
+      "proxy",
+      "storage",
+      "signature",
+      "dos"
+    ],
+    "registry_capability_count": 44
+  },
+  "next_acceptance_case": "P0-E2E-NETWORK",
+  "next_action": "Implement managed network lifecycle in disposable roots and deterministic fixture actor handling, then add missing P0 tests/mutations.",
+  "phase_status": "in_progress",
+  "repository": "Toji254/foundry-lowkey",
+  "repository_path": "/home/rogue/foundry-lowkey",
+  "resume_command": "cd /home/rogue/foundry-lowkey && test \"$(git branch --show-current)\" = integration-test-drive && git rev-parse HEAD && git status --short --branch && cat .audit/godmode-state.json",
+  "schema_version": 1,
+  "secrets_stored": false,
+  "updated_at": "2026-11-29T04:00:00+03:00",
+  "upstream": "origin/integration-test-drive",
+  "working_tree_baseline": {
+    "master_checked_out": false,
+    "master_modified_by_task": false,
+    "user_owned_dirty_files": [
+      "lowkey/source_explorer.py",
+      "tests/test_source_explorer.py"
+    ]
+  }
+}
