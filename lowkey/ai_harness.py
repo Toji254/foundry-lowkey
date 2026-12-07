@@ -2221,8 +2221,12 @@ ONE-COMMAND OVERRIDE
 
 WHAT DOES "AUTO" MEAN?
 ----------------------
-auto is a value after a setting command, not a standalone command. Mode, recommendations and errors are independent.
-Use manual to disable a setting; status shows its value. Requests may send context and incur charges.
+Independent settings:
+  lk ai mode auto             Complexity reviews.
+  lk ai recommendations auto Optional source-grounded suggestions.
+  lk ai errors auto           Automatic failure explanations.
+Use manual to disable; status shows values. Requests may send context and cost.
+auto is a value after a setting command, not standalone.
 
 UNIVERSAL --ai / TASK RUN
 -------------------------
