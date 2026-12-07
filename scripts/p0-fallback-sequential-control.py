@@ -80,8 +80,59 @@ def cast_binary() -> str:
     raise RuntimeError("Foundry cast is unavailable in the control helper.")
 
 
+def _snapshot_path() -> Path:
+    return Path.cwd() / ".audit" / "p0-fallback-snapshot.json"
+
+
+def _snapshot_before_control(target: str) -> None:
+    """Pin the same local Anvil base state for both matched scenarios."""
+    chain_id = rpc("eth_chainId", [])
+    snapshot_id = rpc("evm_snapshot", [])
+    if not isinstance(snapshot_id, str) or not snapshot_id:
+        raise RuntimeError(f"Anvil returned an invalid snapshot id: {snapshot_id!r}")
+    path = _snapshot_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({
+            "target": target.lower(),
+            "chain_id": str(chain_id),
+            "snapshot_id": snapshot_id,
+        }, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _restore_before_attack(target: str) -> None:
+    """Revert the control transaction and setup so the attack starts at the same base."""
+    path = _snapshot_path()
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Matched-control Anvil snapshot is missing or invalid; refusing attack setup.") from exc
+    if not isinstance(saved, dict) or saved.get("target") != target.lower():
+        raise RuntimeError("Matched-control snapshot belongs to a different target; refusing attack setup.")
+    if str(rpc("eth_chainId", [])) != str(saved.get("chain_id")):
+        raise RuntimeError("Matched-control snapshot chain id changed; refusing attack setup.")
+    snapshot_id = saved.get("snapshot_id")
+    if not isinstance(snapshot_id, str) or not snapshot_id:
+        raise RuntimeError("Matched-control snapshot id is invalid; refusing attack setup.")
+    if rpc("evm_revert", [snapshot_id]) is not True:
+        raise RuntimeError("Anvil could not restore the matched-control snapshot; refusing attack setup.")
+    path.unlink(missing_ok=True)
+
+
 def prepare(target: str, attacker: str, amount: str) -> None:
     owner, _ = accounts_for(attacker)
+    # The manifest uses contribution=1 for control and =2 for attack. Revert
+    # before the attack setup so balances, nonces, block context and all other
+    # declared prestate are equal; only the explicitly excluded mapping slot differs.
+    if amount == "1":
+        _snapshot_before_control(target)
+    elif amount == "2":
+        _restore_before_attack(target)
+    else:
+        raise RuntimeError(f"Unexpected matched-control contribution value: {amount!r}")
+
     encoded = subprocess.run(
         [cast_binary(), "calldata", "primeUserCredit(address,uint256)", attacker, amount],
         text=True, capture_output=True, timeout=30, check=False,
